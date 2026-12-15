@@ -1,0 +1,22 @@
+name: Svitlo checks
+on:
+  push:
+    paths: ['svitlo/**', '.github/workflows/svitlo-checks.yml']
+  pull_request:
+    paths: ['svitlo/**', '.github/workflows/svitlo-checks.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: svitlo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/test-*.mjs
+      - run: npm run build
+      - run: npm run validate
