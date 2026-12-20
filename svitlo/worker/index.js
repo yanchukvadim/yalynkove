@@ -67,7 +67,7 @@ export async function getSchedule({fetcher=fetch,now=Date.now(),cache=null,origi
 const ADDRESS_SOURCE='https://www.dtek-krem.com.ua/ua/shutdowns';
 const ADDRESS={city:'с. Хмільна',street:'вул. Кучерова',house:'6'};
 // User-supplied operator screenshot. Never label this as a live automatic check.
-const ADDRESS_REPORT={available:true,outage:true,reason:'Аварійні ремонтні роботи',startedAt:'20:16 08.12.2026',restorationTime:'04:00 09.12.2026',restorationAt:'2026-12-09T04:00:00+02:00',updatedAt:'01:31 09.12.2026',reportedAt:'2026-12-09T01:31:00+02:00',provenance:'screenshot'};
+export const ADDRESS_REPORT={available:true,outage:true,reason:'Планові ремонтні роботи',startedAt:'11:27 20.12.2026',restorationTime:'17:00 20.12.2026',restorationAt:'2026-12-20T17:00:00+02:00',updatedAt:'11:31 20.12.2026',reportedAt:'2026-12-20T11:31:00+02:00',provenance:'screenshot'};
 export function parseAddressStatus(payload){
  if(payload?.result!==true||!payload.data||!Object.hasOwn(payload.data,ADDRESS.house))throw Error('Адресу не знайдено');
  const entry=payload.data[ADDRESS.house];
@@ -231,8 +231,11 @@ function render(data){
  const now=currentMinute(),today=data.days[0],valid=today.available&&!today.stale&&today.date===currentDates()[0];
  const slot=valid?today.slots.find(s=>now>=min(s.start)&&now<min(s.end)):null,hero=$('#current-status');
  hero.className='hero'+(slot?.on?' on':'');
+ const repair=lastAddress&&lastAddress.available&&lastAddress.outage&&(!lastAddress.restorationAt||Date.now()<Date.parse(lastAddress.restorationAt))?lastAddress:null;
+ if(repair){hero.className='hero';hero.innerHTML='<h2>• Зараз світла немає</h2><p>'+esc(repair.reason||'Відключення за адресою')+(repair.restorationTime?' · відновлення орієнтовно до <strong>'+esc(repair.restorationTime.split(' ')[0])+'</strong>':'')+'</p><div class="status-caption">Повідомлення ДТЕК за адресою, не за графіком</div>';}
+ else{
  const next=slot?nextTransition(data.days,slot,now):null;
- hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';
+ hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';}
  $('#cards').innerHTML=data.days.map((d,i)=>{
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
  const off=d.slots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
@@ -255,15 +258,16 @@ function keepLastSchedule(data){
 }
 function currentDates(){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);return [today,tomorrow.toISOString().slice(0,10)];}
 
+var lastAddress=null;
 async function refreshAddress(){
  const box=$('#address-status');
  try{
-  const r=await fetch('/api/address-status',{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();const d=await r.json();
+  const r=await fetch('/api/address-status',{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error();const d=await r.json();lastAddress=d;if(lastSchedule)render(lastSchedule);
   const link='<a href="https://www.dtek-krem.com.ua/ua/shutdowns" target="_blank" rel="noopener">Перевірити в ДТЕК</a>';
   if(!d.available){box.innerHTML='<section class="address-card"><h2>Ремонтні роботи за адресою</h2><p>Не вдалося перевірити повідомлення ДТЕК. Аварійне відключення можливе навіть поза графіком.</p><p class="address-meta">Хмільна · Кучерова, 6 · '+link+'</p></section>';return;}
   const expired=d.restorationAt&&Date.now()>=Date.parse(d.restorationAt);
   const title=d.stale?'Останнє відоме повідомлення ДТЕК':d.outage?'Відключення за адресою':'Адресні повідомлення ДТЕК';
-  box.innerHTML='<section class="address-card"><h2>'+title+'</h2><p class="address-meta">Хмільна · Кучерова, 6</p>'+(d.outage?'<p><strong>'+esc(d.reason||'Відключення електроенергії')+'</strong></p>'+(d.startedAt?'<p>Початок: '+esc(d.startedAt)+'</p>':'')+(d.restorationTime?'<p>'+(expired?'Попередній прогноз':'Орієнтовне відновлення')+': <strong>до '+esc(d.restorationTime)+'</strong></p>':'<p>Час відновлення ДТЕК не вказав.</p>'):'<p>ДТЕК не вказує ремонтних робіт за цією адресою. Планові відключення дивись у графіку нижче.</p>')+(d.updatedAt?'<p class="address-meta">Оновлено ДТЕК: '+esc(d.updatedAt)+'</p>':'')+(d.provenance==='screenshot'?'<p class="address-meta">Дані зі скриншота ДТЕК, наданого 09.12 о 01:42. Автоматично підтвердити їх зараз не вдалося.</p>':d.stale?'<p class="address-meta">Повторна перевірка не вдалася. Дані збережено: '+esc(new Date(d.lastConfirmedAt||d.checkedAt).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv'}))+'</p>':'')+(expired?'<p>Попередній час уже минув. Відновлення електропостачання не підтверджено.</p>':'')+(d.outage?'<p class="address-meta">Ремонт може тривати поза графіком. Час відновлення орієнтовний.</p>':'')+'<p class="address-meta">'+link+'</p></section>';
+  box.innerHTML='<section class="address-card"><h2>'+title+'</h2><p class="address-meta">Хмільна · Кучерова, 6</p>'+(d.outage?'<p><strong>'+esc(d.reason||'Відключення електроенергії')+'</strong></p>'+(d.startedAt?'<p>Початок: '+esc(d.startedAt)+'</p>':'')+(d.restorationTime?'<p>'+(expired?'Попередній прогноз':'Орієнтовне відновлення')+': <strong>до '+esc(d.restorationTime)+'</strong></p>':'<p>Час відновлення ДТЕК не вказав.</p>'):'<p>ДТЕК не вказує ремонтних робіт за цією адресою. Планові відключення дивись у графіку нижче.</p>')+(d.updatedAt?'<p class="address-meta">Оновлено ДТЕК: '+esc(d.updatedAt)+'</p>':'')+(d.provenance==='screenshot'?'<p class="address-meta">Дані з повідомлення ДТЕК'+(d.updatedAt?' від '+esc(d.updatedAt):'')+', внесені вручну: сайт ДТЕК блокує автоматичну перевірку.</p>':d.stale?'<p class="address-meta">Повторна перевірка не вдалася. Дані збережено: '+esc(new Date(d.lastConfirmedAt||d.checkedAt).toLocaleString('uk-UA',{timeZone:'Europe/Kyiv'}))+'</p>':'')+(expired?'<p>Попередній час уже минув. Відновлення електропостачання не підтверджено.</p>':'')+(d.outage?'<p class="address-meta">Ремонт може тривати поза графіком. Час відновлення орієнтовний.</p>':'')+'<p class="address-meta">'+link+'</p></section>';
  }catch{box.innerHTML='<section class="address-card"><h2>Статус ремонтних робіт невідомий</h2><p>Не вдалося перевірити адресу. <a href="https://www.dtek-krem.com.ua/ua/shutdowns" target="_blank" rel="noopener">Відкрити ДТЕК</a></p></section>';}
 }
 

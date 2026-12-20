@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {getAddressStatus,parseAddressStatus} from '../worker/index.js';
+import {getAddressStatus,parseAddressStatus,ADDRESS_REPORT} from '../worker/index.js';
 const now=Date.parse('2026-12-09T02:00:00+02:00');
 const payload={result:true,data:{6:{sub_type_reason:['GPV4.2'],sub_type:'Аварійні ремонтні роботи',start_date:'20:16 08.12.2026',end_date:'04:00 09.12.2026'}}};
 test('reads only matching house and queue, rejects malformed responses',()=>{
@@ -9,8 +9,9 @@ test('reads only matching house and queue, rejects malformed responses',()=>{
 });
 test('blocked source labels screenshot, expires it after six hours',async()=>{
  const fetcher=async()=>new Response('<script src="/_Incapsula_Resource"></script>');
- const result=await getAddressStatus({fetcher,now});assert.equal(result.provenance,'screenshot');assert.equal(result.stale,true);assert.equal(result.restorationAt,'2026-12-09T04:00:00+02:00');
- assert.equal((await getAddressStatus({fetcher,now:now+7*3600000})).available,false);
+ const reported=Date.parse(ADDRESS_REPORT.reportedAt);
+ const result=await getAddressStatus({fetcher,now:reported+3600000});assert.equal(result.provenance,'screenshot');assert.equal(result.stale,true);assert.equal(result.restorationAt,ADDRESS_REPORT.restorationAt);
+ assert.equal((await getAddressStatus({fetcher,now:reported+7*3600000})).available,false);
 });
 test('official response supersedes screenshot, including no repairs',async()=>{
  let calls=0;
