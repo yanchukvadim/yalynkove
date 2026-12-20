@@ -82,26 +82,27 @@ export async function getAddressStatus({fetcher=fetch,now=Date.now(),cache=null,
  if(cache){try{saved=await (await cache.match(key))?.json();}catch{}}
  if(saved&&now-Date.parse(saved.checkedAt)>=0&&now-Date.parse(saved.checkedAt)<120000)return {...saved,fromCache:true};
  try{
-  const page=await fetcher(ADDRESS_SOURCE,{signal:AbortSignal.timeout(4500),headers:{Accept:'text/html'}});
-  if(!page.ok)throw Error('ДТЕК недоступний');
+  const page=await fetcher(ADDRESS_SOURCE,{signal:AbortSignal.timeout(10000),headers:{Accept:'text/html','Accept-Language':'uk-UA,uk;q=0.9','User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'}});
+  if(!page.ok)throw Error('page HTTP '+page.status);
   const html=await page.text();
   const meta=name=>html.match(new RegExp('<meta[^>]*name=["\u0027]'+name+'["\u0027][^>]*content=["\u0027]([^"\u0027]*)','i'))?.[1];
-  const ajax=meta('ajaxUrl');if(!ajax)throw Error('ДТЕК не надав адресні дані');
+  const ajax=meta('ajaxUrl');if(!ajax)throw Error('no ajaxUrl, html '+html.length+' '+html.slice(0,120).replace(/\s+/g,' '));
   const endpoint=new URL(ajax,ADDRESS_SOURCE);if(endpoint.origin!==new URL(ADDRESS_SOURCE).origin)throw Error('Інше джерело');
   const body=new URLSearchParams({method:'getHomeNum'});
   [['city',ADDRESS.city],['street',ADDRESS.street],['updateFact','']].forEach(([name,value],i)=>{body.set('data['+i+'][name]',name);body.set('data['+i+'][value]',value);});
   const headers={'Content-Type':'application/x-www-form-urlencoded; charset=UTF-8','X-Requested-With':'XMLHttpRequest',Accept:'application/json',Referer:ADDRESS_SOURCE};
   const csrf=meta('csrf-token');if(csrf)headers['X-CSRF-Token']=csrf;
   const cookies=page.headers.getSetCookie?.().map(v=>v.split(';')[0]).join('; ');if(cookies)headers.Cookie=cookies;
-  const r=await fetcher(endpoint.href,{method:'POST',body,headers,signal:AbortSignal.timeout(4500)});if(!r.ok)throw Error('ДТЕК недоступний');
+  const r=await fetcher(endpoint.href,{method:'POST',body,headers,signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('ajax HTTP '+r.status);
   const result={...parseAddressStatus(await r.json()),checkedAt,source:ADDRESS_SOURCE,address:ADDRESS,stale:false};
   if(cache){try{await cache.put(key,Response.json(result,{headers:{'Cache-Control':'public, max-age=21600'}}));}catch{}}
   return result;
- }catch{
+ }catch(err){
+  const failReason=String(err?.message||err).slice(0,200);
   const freshSaved=saved&&now-Date.parse(saved.checkedAt)>=0&&now-Date.parse(saved.checkedAt)<6*3600000;
   const screenshotAge=now-Date.parse(ADDRESS_REPORT.reportedAt);
   const report=freshSaved?saved:screenshotAge>=0&&screenshotAge<6*3600000?ADDRESS_REPORT:null;
-  return {...(report||{available:false}),stale:true,checkFailed:true,lastConfirmedAt:freshSaved?saved.checkedAt:null,checkedAt,source:ADDRESS_SOURCE,address:ADDRESS};
+  return {...(report||{available:false}),stale:true,checkFailed:true,failReason,lastConfirmedAt:freshSaved?saved.checkedAt:null,checkedAt,source:ADDRESS_SOURCE,address:ADDRESS};
  }
 }
 
