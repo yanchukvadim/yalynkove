@@ -231,11 +231,17 @@ function render(data){
  const now=currentMinute(),today=data.days[0],valid=today.available&&!today.stale&&today.date===currentDates()[0];
  const slot=valid?today.slots.find(s=>now>=min(s.start)&&now<min(s.end)):null,hero=$('#current-status');
  hero.className='hero'+(slot?.on?' on':'');
+ const g=lastGrid&&typeof lastGrid.grid==='boolean'&&Date.now()-Date.parse(lastGrid.updated)<600000?lastGrid:null;
+ const gNext=g&&slot?nextTransition(data.days,slot,now):null,gAt=g?new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'}).format(new Date(g.since)):'',gFor=g?Math.max(0,Math.round((Date.now()-Date.parse(g.since))/60000)):0;
+ if(g){
+  if(!g.grid){hero.className='hero';hero.innerHTML='<h2>• Світла немає</h2><p>Зникло о <strong>'+esc(gAt)+'</strong> · '+duration(gFor)+(gNext&&!slot.on?' · за графіком з’явиться о <strong>'+esc(gNext.time)+'</strong>':'')+'</p><div class="status-caption">Датчик удома (EcoFlow), не графік</div>';}
+  else{hero.className='hero on';hero.innerHTML='<h2>• '+(gFor<180?'Світло з’явилось':'Світло є')+'</h2><p>'+(gFor<180?'О <strong>'+esc(gAt)+'</strong>':'З '+esc(gAt))+(gNext&&slot.on?' · наступне відключення за графіком о <strong>'+esc(gNext.time)+'</strong>':'')+'</p><div class="status-caption">Датчик удома (EcoFlow), не графік</div>';}
+ }else{
  const repair=lastAddress&&lastAddress.available&&lastAddress.outage&&(!lastAddress.restorationAt||Date.now()<Date.parse(lastAddress.restorationAt))?lastAddress:null;
  if(repair){hero.className='hero';hero.innerHTML='<h2>• Зараз світла немає</h2><p>'+esc(repair.reason||'Відключення за адресою')+(repair.restorationTime?' · відновлення орієнтовно до <strong>'+esc(repair.restorationTime.split(' ')[0])+'</strong>':'')+'</p><div class="status-caption">Повідомлення ДТЕК за адресою, не за графіком</div>';}
  else{
  const next=slot?nextTransition(data.days,slot,now):null;
- hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';}
+ hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';}}
  $('#cards').innerHTML=data.days.map((d,i)=>{
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
  const off=d.slots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
@@ -259,6 +265,11 @@ function keepLastSchedule(data){
 function currentDates(){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);return [today,tomorrow.toISOString().slice(0,10)];}
 
 var lastAddress=null;
+var lastGrid=null;
+async function refreshGrid(){
+ try{const r=await fetch('/api/grid.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return;lastGrid=await r.json();if(lastSchedule)render(lastSchedule);}catch{}
+}
+refreshGrid();setInterval(refreshGrid,60000);
 async function refreshAddress(){
  const box=$('#address-status');
  try{
