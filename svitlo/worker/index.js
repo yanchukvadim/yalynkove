@@ -209,6 +209,30 @@ setInterval(()=>renderWeather(lastWeather),60000);
 
 let lastSchedule=null;
 function currentMinute(){const t=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());return min(t)}
+function kyivMinute(iso){const t=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso));return min(t)}
+function kyivDate(iso){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))}
+function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
+function withFact(d,log,nowMin){
+ if(!d.available||!Array.isArray(log)||!log.length)return null;
+ const a=new Array(1440);for(const s of d.slots)for(let m=min(s.start);m<min(s.end);m++)a[m]={on:s.on,possible:!!s.possible,fact:false};
+ let factFrom=null;
+ for(let k=0;k<log.length;k++){
+  const e=log[k],t0=Date.parse(e.at),t1=k+1<log.length?Date.parse(log[k+1].at):Date.now();
+  if(typeof e.grid!=='boolean')continue;
+  const d0=kyivDate(t0),d1=kyivDate(t1);if(d1<d.date||d0>d.date)continue;
+  const m0=d0<d.date?0:kyivMinute(t0),m1=Math.min(nowMin,d1>d.date?1440:kyivMinute(t1)+(k+1<log.length?0:1));
+  for(let m=m0;m<m1&&m<1440;m++)a[m]={on:e.grid,possible:false,fact:true};
+  if(m1>m0)factFrom=factFrom===null?m0:Math.min(factFrom,m0);
+ }
+ if(factFrom===null)return null;
+ // the real state now overrides the rest of the current plan slot (e.g. light came back before the planned end)
+ const last=log[log.length-1];
+ if(typeof last.grid==='boolean'&&kyivDate(Date.now())===d.date){const cur=d.slots.find(s=>nowMin>=min(s.start)&&nowMin<min(s.end));if(cur)for(let m=nowMin;m<min(cur.end);m++)a[m]={on:last.grid,possible:false,fact:false};}
+ const slots=[];for(let m=0;m<1440;m++){const x=a[m]||{on:true,possible:false,fact:false},l=slots[slots.length-1];if(l&&l.on===x.on&&l.possible===x.possible&&l.fact===x.fact)l.e=m+1;else slots.push({s:m,e:m+1,...x});}
+ // merge neighbours with the same on/off for the off-list (fact and plan pieces of one outage read as one)
+ return {factFrom,factTo:nowMin,slots:slots.map(x=>({start:hhmm(x.s),end:x.e===1440?'24:00':hhmm(x.e),on:x.on,possible:x.possible,fact:x.fact}))};
+}
+function joinSlots(sl){const r=[];for(const s of sl){const l=r[r.length-1];if(l&&l.on===s.on&&!!l.possible===!!s.possible)l.end=s.end;else r.push({...s});}return r}
 function duration(n){return Math.floor(n/60)+' год'+(n%60?' '+n%60+' хв':'')}
 // Find the next actual state change across consecutive published days.
 function nextTransition(days,slot,now,dates=currentDates()){
@@ -242,11 +266,12 @@ function render(data){
  else{
  const next=slot?nextTransition(data.days,slot,now):null;
  hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';}}
- $('#cards').innerHTML=data.days.map((d,i)=>{
+ $('#cards').innerHTML=data.days.map((d0,i)=>{
+ const fx=!i&&valid?withFact(d0,lastGridLog,now):null,d=fx?{...d0,slots:fx.slots}:d0,offSlots=fx?joinSlots(fx.slots):d.slots;
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
- const off=d.slots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
- const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.on?' · зі світлом':' · без світла'))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
- return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+timeline+(d.available?'<div class="label">За графіком світла не буде</div><div class="off">'+(off.length?off.map(s=>'<span'+(!i&&min(s.end)<=now?' class="elapsed"':'')+'>'+esc(s.start)+' — '+esc(s.end==='24:00'?'00:00':s.end)+(s.possible?'<small>можливе відключення</small>':'')+'</span>').join(''):'Відключень немає')+'</div><p class="totals">Разом без світла: '+duration(total)+' · зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
+ const off=offSlots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
+ const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+(s.fact?' fact':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.on?' · зі світлом':' · без світла')+(s.fact?' · фактично':''))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
+ return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+timeline+(d.available?'<div class="label">'+(fx?'Без світла: до '+esc(hhmm(now))+' фактично, далі за графіком':'За графіком світла не буде')+'</div><div class="off">'+(off.length?off.map(s=>'<span'+(!i&&min(s.end)<=now?' class="elapsed"':'')+'>'+esc(s.start)+' — '+esc(s.end==='24:00'?'00:00':s.end)+(s.possible?'<small>можливе відключення</small>':'')+'</span>').join(''):'Відключень немає')+'</div><p class="totals">'+(fx?'Разом (факт + план) без світла: ':'Разом без світла: ')+''+duration(total)+' · зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
  }).join('');
  $('#checked').textContent='Дані перевірено '+new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(data.checkedAt||Date.now()));
 }
@@ -265,9 +290,11 @@ function keepLastSchedule(data){
 function currentDates(){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);return [today,tomorrow.toISOString().slice(0,10)];}
 
 var lastAddress=null;
-var lastGrid=null;
+var lastGrid=null,lastGridLog=null;
 async function refreshGrid(){
- try{const r=await fetch('/api/grid.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return;lastGrid=await r.json();if(lastSchedule)render(lastSchedule);}catch{}
+ try{const r=await fetch('/api/grid.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)lastGrid=await r.json();}catch{}
+ try{const r=await fetch('/api/grid-log.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)lastGridLog=await r.json();}catch{}
+ if(lastSchedule)render(lastSchedule);
 }
 refreshGrid();setInterval(refreshGrid,60000);
 async function refreshAddress(){
