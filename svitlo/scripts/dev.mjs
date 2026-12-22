@@ -22,3 +22,6 @@ createServer(async(req,res)=>{
   res.end(Buffer.from(await result.arrayBuffer()));
  }catch{res.writeHead(500);res.end('Preview error');}
 }).listen(port,'0.0.0.0',()=>console.log('Preview listening on '+port));
+// Keep the schedule warm so the first visitor does not wait for the sources.
+const warm=()=>worker.fetch(new Request('http://localhost/api/schedule')).then(r=>r.arrayBuffer()).catch(()=>{});
+warm();setInterval(warm,240000);

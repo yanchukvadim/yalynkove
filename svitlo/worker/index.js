@@ -64,6 +64,21 @@ export async function getSchedule({fetcher=fetch,now=Date.now(),cache=null,origi
  }));
  return {days,checkedAt};
 }
+// Node server has no Cloudflare caches: keep the last confirmed schedule in memory instead.
+function memoryCache(limit=20){const entries=new Map();return {async match(k){return entries.get(k.url)?.clone();},async put(k,v){entries.delete(k.url);entries.set(k.url,v.clone());if(entries.size>limit)entries.delete(entries.keys().next().value);}};}
+// Answers at once with a check up to 10 minutes old and re-checks the sources in the background.
+export function createScheduleService({load=getSchedule,clock=Date.now,freshMs=60000,maxMs=600000}={}){
+ let last=null,pending=null;
+ const update=options=>pending??=load({...options,now:clock()}).then(d=>last=d).finally(()=>{pending=null;});
+ return async options=>{
+  const now=clock(),age=last?now-Date.parse(last.checkedAt):Infinity;
+  const usable=age>=0&&age<=maxMs&&last.days[0].available&&dates(now).every((d,i)=>last.days[i].date===d);
+  if(!usable)return update(options);
+  if(age>freshMs)update(options).catch(()=>{});
+  return last;
+ };
+}
+const localCache=memoryCache(),scheduleService=createScheduleService();
 const ADDRESS_SOURCE='https://www.dtek-krem.com.ua/ua/shutdowns';
 const ADDRESS={city:'с. Хмільна',street:'вул. Кучерова',house:'6'};
 // User-supplied operator screenshot. Never label this as a live automatic check.
@@ -326,7 +341,7 @@ export default {async fetch(request){
  if(url.pathname==='/api/address-status')return Response.json(await getAddressStatus({cache:globalThis.caches?.default,origin:url.origin}),{headers:{'Cache-Control':'no-store'}});
  if(url.pathname==='/api/weather')return Response.json(await getWeather({cache:globalThis.caches?.default,origin:url.origin}),{headers:{'Cache-Control':'no-store'}});
  if(url.pathname==='/api/notices')return Response.json(await getNotices(),{headers:{'Cache-Control':'no-store'}});
- if(url.pathname==='/api/schedule')return Response.json(await getSchedule({cache:globalThis.caches?.default,origin:url.origin}),{headers:{'Cache-Control':'no-store'}});
+ if(url.pathname==='/api/schedule')return Response.json(await scheduleService(globalThis.caches?.default?{cache:globalThis.caches.default,origin:url.origin}:{cache:localCache,origin:'https://svitlo.internal'}),{headers:{'Cache-Control':'no-store'}});
  if(url.pathname==='/'||url.pathname==='/index.html')return new Response(HTML,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}});
  return new Response('Not found',{status:404});
 }};
