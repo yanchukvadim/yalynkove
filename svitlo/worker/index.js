@@ -1,8 +1,11 @@
 const SOURCE='https://bezsvitla.com.ua/kyivska-oblast/cherha-4-2';
-const MIRROR='https://raw.githubusercontent.com/Baskerville42/outage-data-ua/main/data/kyiv-region.json';
-const MIRROR_CDN='https://cdn.jsdelivr.net/gh/Baskerville42/outage-data-ua@main/data/kyiv-region.json';
-const MIRROR_LINK='https://github.com/Baskerville42/outage-data-ua/blob/main/data/kyiv-region.json';
-const MAX_MIRROR_AGE=60*60*1000,MAX_SAVED_AGE=6*60*60*1000;
+// Open copies of the DTEK data in one format, asked together; the most recently collected one wins.
+const MIRRORS=[
+ ['osinniy/outage-data-ua-clean',5000],
+ ['uapowerguardkit/outage-data-ua',5000], // formerly Baskerville42/outage-data-ua
+ ['AlexSoft132/outage-data',5000]
+].flatMap(([repo,timeout])=>{const link='https://github.com/'+repo+'/blob/main/data/kyiv-region.json';return [['https://raw.githubusercontent.com/'+repo+'/main/data/kyiv-region.json',timeout,link],['https://cdn.jsdelivr.net/gh/'+repo+'@main/data/kyiv-region.json',timeout,link]];});
+const MAX_MIRROR_AGE=60*60*1000,MAX_SAVED_AGE=6*60*60*1000,MAX_AGED_MIRROR=30*60*60*1000;
 const kyivDate=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
 const time=minutes=>String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
 function validateSlots(slots){
@@ -20,10 +23,10 @@ export function parseSchedule(html,expected){
  if(!slots.length)return {date,available:false,updated,reason:'Не вдалося прочитати графік'};
  return {date,available:true,updated,slots:validateSlots(slots)};
 }
-export function parseMirror(data,expected,now=Date.now()){
+export function parseMirror(data,expected,now=Date.now(),{maxAge=MAX_MIRROR_AGE,link=MIRRORS[0][2]}={}){
  if(data?.regionId!=='kyiv-region')throw Error('Інший регіон');
  const collected=Date.parse(data.lastUpdated),attempt=Date.parse(data.lastUpdateStatus?.at);
- if(!Number.isFinite(collected)||now-collected>MAX_MIRROR_AGE||collected>now+300000||data.lastUpdateStatus?.ok!==true||!Number.isFinite(attempt)||now-attempt>MAX_MIRROR_AGE||attempt>now+300000)throw Error('Джерело не оновлюється');
+ if(!Number.isFinite(collected)||now-collected>maxAge||collected>now+300000||data.lastUpdateStatus?.ok!==true||!Number.isFinite(attempt)||now-attempt>maxAge||attempt>now+300000)throw Error('Джерело не оновлюється');
  const entry=Object.entries(data.fact?.data||{}).find(([stamp])=>/^\d{10}$/.test(stamp)&&kyivDate(Number(stamp)*1000)===expected);
  if(!entry)return {date:expected,available:false,code:'not-published',reason:'Графік на цю дату поки не підтверджений джерелами.'};
  const hours=entry[1]?.['GPV4.2'];
@@ -43,7 +46,7 @@ export function parseMirror(data,expected,now=Date.now()){
    default:throw Error('Невідомий стан графіка');
   }
  }
- return {date:expected,available:true,updated:data.fact.updateFact||data.fact.update||null,slots:validateSlots(slots),source:{name:'Дані ДТЕК · відкрита копія',url:MIRROR_LINK},fallback:true,collectedAt:data.lastUpdated};
+ return {date:expected,available:true,updated:data.fact.updateFact||data.fact.update||null,slots:validateSlots(slots),source:{name:'Дані ДТЕК · відкрита копія',url:link},fallback:true,collectedAt:data.lastUpdated};
 }
 async function fetchText(url,fetcher,timeout=6000){
  const r=await fetcher(url,{headers:{Accept:'text/html, application/json'},signal:AbortSignal.timeout(timeout),cf:{cacheTtl:60,cacheEverything:true}});
@@ -53,14 +56,20 @@ async function fetchText(url,fetcher,timeout=6000){
 export async function getSchedule({fetcher=fetch,now=Date.now(),cache=null,origin='https://khmilna-light.yanchuk-vadim.chatgpt.site'}={}){
  const ds=dates(now),checkedAt=new Date(now).toISOString();
  const primary=ds.map(async(date,i)=>{try{const d=parseSchedule(await fetchText(SOURCE+(i?'/grafik-na-zavtra':''),fetcher),date);return {...d,source:{name:'Без світла',url:SOURCE+(i?'/grafik-na-zavtra':'')}};}catch{return {date,available:false};}});
- const mirror=(async()=>{for(const [url,timeout] of [[MIRROR,5000],[MIRROR_CDN,4000]]){try{const data=JSON.parse(await fetchText(url+'?v='+Math.floor(now/60000),fetcher,timeout));return ds.map(date=>parseMirror(data,date,now));}catch{}}return ds.map(date=>({date,available:false}));})();
+ const mirror=(async()=>{
+  const found=(await Promise.all(MIRRORS.map(async([url,timeout,link])=>{try{return {link,data:JSON.parse(await fetchText(url+'?v='+Math.floor(now/60000),fetcher,timeout))};}catch{return null;}}))).filter(m=>m&&Number.isFinite(Date.parse(m.data?.lastUpdated))).sort((a,b)=>Date.parse(b.data.lastUpdated)-Date.parse(a.data.lastUpdated));
+  const pick=(date,maxAge)=>{let missing=null;for(const m of found){try{const d=parseMirror(m.data,date,now,{maxAge,link:m.link});if(d.available)return d;missing??=d;}catch{}}return missing||{date,available:false};};
+  return ds.map(date=>{const fresh=pick(date,MAX_MIRROR_AGE);if(fresh.available)return {fresh};const aged=pick(date,MAX_AGED_MIRROR);return {fresh,aged:aged.available?{...aged,aged:true}:null};});
+ })();
  const [today,tomorrow,backup]=await Promise.all([...primary,mirror]);
  const days=await Promise.all([today,tomorrow].map(async(p,i)=>{
   const key=new Request(origin+'/__schedule-cache/v2/4.2/'+ds[i]);
-  const fresh=p.available?p:backup[i].available?backup[i]:null;
+  const fresh=p.available?p:backup[i].fresh.available?backup[i].fresh:null;
   if(fresh){const day={...fresh,checkedAt,stale:false};if(cache){try{await cache.put(key,Response.json(day,{headers:{'Cache-Control':'public, max-age=21600'}}));}catch{}}return day;}
   if(cache){try{const saved=await (await cache.match(key))?.json();if(saved?.available&&saved.date===ds[i]&&Number.isFinite(Date.parse(saved.checkedAt))&&now-Date.parse(saved.checkedAt)>=0&&now-Date.parse(saved.checkedAt)<=MAX_SAVED_AGE){validateSlots(saved.slots);return {...saved,stale:true};}}catch{}}
-  return {date:ds[i],available:false,reason:backup[i].code==='not-published'?'Графік на цю дату поки не підтверджений джерелами.':'Зараз усі джерела недоступні. Повторимо перевірку автоматично.'};
+  // Copies stopped updating, but they hold DTEK's published schedule for this very date: show it with a warning.
+  if(backup[i].aged)return {...backup[i].aged,checkedAt,stale:false};
+  return {date:ds[i],available:false,reason:backup[i].fresh.code==='not-published'?'Графік на цю дату поки не підтверджений джерелами.':'Зараз усі джерела недоступні. Повторимо перевірку автоматично.'};
  }));
  return {days,checkedAt};
 }
@@ -286,7 +295,7 @@ function render(data){
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
  const off=offSlots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
  const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+(s.fact?' fact':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.on?' · зі світлом':' · без світла')+(s.fact?' · фактично':''))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
- return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+timeline+(d.available?'<div class="label">'+(fx?'Без світла: до '+esc(hhmm(now))+' фактично, далі за графіком':'За графіком світла не буде')+'</div><div class="off">'+(off.length?off.map(s=>'<span'+(!i&&min(s.end)<=now?' class="elapsed"':'')+'>'+esc(s.start)+' — '+esc(s.end==='24:00'?'00:00':s.end)+(s.possible?'<small>можливе відключення</small>':'')+'</span>').join(''):'Відключень немає')+'</div><p class="totals">'+(fx?'Разом (факт + план) без світла: ':'Разом без світла: ')+''+duration(total)+' · зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
+ return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+(d.aged?'<p class="notice-empty">Джерело давно не оновлювалося, ДТЕК міг змінити графік.</p>':'')+timeline+(d.available?'<div class="label">'+(fx?'Без світла: до '+esc(hhmm(now))+' фактично, далі за графіком':'За графіком світла не буде')+'</div><div class="off">'+(off.length?off.map(s=>'<span'+(!i&&min(s.end)<=now?' class="elapsed"':'')+'>'+esc(s.start)+' — '+esc(s.end==='24:00'?'00:00':s.end)+(s.possible?'<small>можливе відключення</small>':'')+'</span>').join(''):'Відключень немає')+'</div><p class="totals">'+(fx?'Разом (факт + план) без світла: ':'Разом без світла: ')+''+duration(total)+' · зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
  }).join('');
  $('#checked').textContent='Дані перевірено '+new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(data.checkedAt||Date.now()));
 }

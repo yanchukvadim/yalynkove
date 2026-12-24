@@ -77,6 +77,17 @@ test('secondary mirror transport works when GitHub transport fails',async()=>{
  const fetcher=async url=>{if(url.includes('cdn.jsdelivr.net'))return Response.json(fixture());throw Error('unavailable');};
  assert.equal((await getSchedule({fetcher,now})).days[0].available,true);
 });
+test('the freshest of several copies wins, a stalled one does not block it',async()=>{
+ const fetcher=async url=>{if(!url.includes('raw.githubusercontent.com'))throw Error('unavailable');const d=fixture();if(!url.includes('AlexSoft132')){d.lastUpdated=d.lastUpdateStatus.at=new Date(now-9*3600000).toISOString();}return Response.json(d);};
+ const d=(await getSchedule({fetcher,now})).days[0];
+ assert.equal(d.available,true);assert.equal(d.aged,undefined);assert.match(d.source.url,/AlexSoft132/);
+});
+test('when every copy stalled, the published schedule for this date is shown with a warning, up to 30 hours',async()=>{
+ const at=age=>async url=>{if(!url.includes('raw.githubusercontent.com'))throw Error('unavailable');const d=fixture();d.lastUpdated=d.lastUpdateStatus.at=new Date(now-age).toISOString();return Response.json(d);};
+ const d=(await getSchedule({fetcher:at(9*3600000),now})).days;
+ assert.equal(d[0].available,true);assert.equal(d[0].aged,true);assert.equal(d[1].available,false);
+ assert.equal((await getSchedule({fetcher:at(31*3600000),now})).days[0].available,false);
+});
 test('malformed/HTML mirror responses never become an empty outage schedule',async()=>{
  const d=await getSchedule({fetcher:async()=>new Response('<html>challenge</html>'),now});
  assert.equal(d.days.every(d=>!d.available),true);
