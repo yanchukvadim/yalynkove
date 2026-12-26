@@ -186,7 +186,7 @@ const HTML=String.raw`<!doctype html><html lang="uk"><head><meta charset="utf-8"
 
 :root{color-scheme:dark}body{background:#0c1915;color:#e2ebe4;font:20px system-ui,-apple-system,sans-serif}main{max-width:1024px;padding:54px 25px 80px}.top h1{font-size:50px;font-weight:750;letter-spacing:-1.7px;text-shadow:none}.queue{font-size:21px;color:#95a89b;margin:12px 0 0}.pines{height:84px;width:84%;margin:24px auto 32px;opacity:1;color:#5d946b}.pines g[color="#aabb9e"]{color:#345840}.pines g[color="#46664d"]{color:#5b9167}.pines>path{stroke:#254331}.weather-temp{color:#a8c3ae;top:18px}.weather-temp:hover{color:#e2ebe4}.weather-temp:focus-visible{outline-color:#a8c3ae}@media(max-width:600px){.weather-temp{font-size:17px;top:9px;left:calc(100% + 10px)}.weather-scene{width:126px;height:78px;left:-37px;top:-27px}}@media(max-width:380px){.weather-temp{left:auto;right:-32px;top:-15px;font-size:15px}}.cards{gap:24px}.card{background:#15251e;border:1px solid #263c30;border-radius:32px;padding:38px 36px 34px}.head h2{font-size:32px;font-weight:650}.date{font-size:20px;color:#96aa9c}.label{font-size:19px;color:#95a89b;margin-top:36px}.off{font-size:44px;font-weight:750;letter-spacing:-1px;margin:18px 0 28px}.off span{margin-top:18px}.off .elapsed{color:#697b70;text-decoration:line-through}.off small{font-size:16px}.unknown{font-size:23px;color:#96aa9c;line-height:1.7;margin:28px 0 8px}.totals{color:#95a89b;font-size:20px;margin:30px 0 0}.timeline{height:43px;border-radius:14px;overflow:hidden;display:flex;margin-top:34px;position:relative;background:#293b30}.segment{height:100%;background:#60986d}.segment.cut{background:#e2a144}.segment.possible{background:repeating-linear-gradient(45deg,#e2a144 0 6px,#ad7e3a 6px 12px)}.now-marker{position:absolute;top:0;bottom:0;border-left:3px solid #f3e9cb}.ticks{display:flex;justify-content:space-between;color:#96aa9c;font-size:16px;margin-top:9px}.hero{border:1px solid #3b3926;border-radius:36px;padding:42px 24px;text-align:center;background:#2a2518;margin:0 0 22px}.hero h2{margin:0;font-size:54px;letter-spacing:-1.4px;color:#e2a144;line-height:1.25}.hero p{color:#9bac9e;font-size:25px;margin:10px 0 0}.hero p strong{color:#e2ebe4;font-weight:500}.hero.on{background:#182d21;border-color:#2e4936}.hero.on h2{color:#7db78a}.updated{font-size:15px;color:#93a698;margin-top:20px}.updated:empty{display:none}.actions{justify-content:center;margin-top:36px}.actions button{font-size:15px;color:#96aa9c;border-color:#34513f}#checked{font-size:17px;color:#96aa9c}.footer{font-size:18px;line-height:1.9;color:#96aa9c;margin:8px 0}.footer a{text-decoration:underline}#address-status,#notices{margin-top:20px;margin-bottom:0}.address-card,.notice-item{background:#15251e;border-color:#304536;color:#d6e2d8}.address-card .address-meta,.notice-item p,.notice-meta,summary,.notice-empty,.notice-disclaimer{color:#96aa9c}.notice-empty{font-size:15px}.address-card p{font-size:16px}.address-card h2{font-size:19px}
 @media(max-width:600px){main{padding:32px 18px 48px}.top h1{font-size:34px}.queue{font-size:16px}.pines{height:64px;width:95%;margin:22px auto}.hero{padding:30px 16px;border-radius:25px}.hero h2{font-size:30px;letter-spacing:-.7px}.hero p{font-size:18px;line-height:1.5}.card{padding:25px 22px;border-radius:25px}.head{align-items:center}.head h2{font-size:25px}.date{font-size:14px;text-align:right}.off{font-size:32px}.label,.totals{font-size:16px}.timeline{height:31px;margin-top:27px}.ticks{font-size:14px}.unknown{font-size:18px}.footer{font-size:14px}.actions{flex-wrap:wrap}#checked{font-size:14px}}
-.status-caption{font-size:15px;color:#95a89b;margin-top:12px}</style></head><body><main><div class="top"><div><div class="title-line"><div id="weather-scene" class="weather-scene" aria-hidden="true"></div><h1>КМ Ялинкове</h1><a id="weather-temp" class="weather-temp" href="https://open-meteo.com/" target="_blank" rel="noopener" aria-label="Погода у Хмільній · Open-Meteo"></a></div><p class="queue">Черга 4.2 · Хмільна, Київська область</p></div></div><svg class="pines" viewBox="0 0 740 80" aria-hidden="true" focusable="false"><defs><g id="pine"><path d="M30 77V11" stroke="currentColor" stroke-width="3"/><path d="M30 5 16 26 23 24 10 43 20 40 5 60Q30 71 55 60L40 40 50 43 37 24 44 26Z" fill="currentColor"/><g fill="none" stroke="#dcebe3" stroke-linecap="round" stroke-linejoin="round"><path d="M26 12 30 6 34 12" stroke-width="3.2"/><path d="M19 24q5 2 9-1m7 0 6 2" stroke-width="3"/><path d="M14 40q6 3 12 0m10-1q4 3 10 3" stroke-width="3.5"/><path d="M9 58q7 4 15 3m14-1q6 1 12-1" stroke-width="4"/></g></g></defs><path d="M0 76Q130 62 265 76T520 72T740 76" fill="none" stroke="#bdcbb8"/><g color="#aabb9e"><use href="#pine" transform="translate(15 18) scale(.75)"/><use href="#pine" transform="translate(80 30) scale(.6)"/><use href="#pine" transform="translate(560 23) scale(.7)"/><use href="#pine" transform="translate(670 26) scale(.65)"/></g><g color="#46664d"><use href="#pine" transform="translate(39 0)"/><use href="#pine" transform="translate(615 6) scale(.9)"/></g></svg><section id="current-status" class="hero" aria-live="polite"><h2>Перевіряю графік…</h2><p>Черга 4.2</p></section><div id="cards" class="cards" aria-live="polite"><p class="unknown">Завантажую графік…</p></div><div class="actions"><button id="refresh">Оновити</button><span id="checked"></span></div><p class="footer">Час київський · графік може змінюватися<br><a href="https://www.dtek-krem.com.ua/ua/shutdowns" target="_blank" rel="noopener">Перевірити адресу в ДТЕК ↗</a> · <a href="https://t.me/dtek_ua" target="_blank" rel="noopener">Telegram ДТЕК</a></p><details id="operational"><summary>Ремонтні роботи та повідомлення ДТЕК</summary><aside id="address-status" aria-live="polite"></aside><aside id="notices" aria-live="polite"></aside></details></main><script>
+.status-caption{font-size:15px;color:#95a89b;margin-top:12px}.hero .status-line{margin-top:14px}.status-line strong{white-space:nowrap}.status-line small{display:block;font-size:.8em;opacity:.8;margin-top:2px}</style></head><body><main><div class="top"><div><div class="title-line"><div id="weather-scene" class="weather-scene" aria-hidden="true"></div><h1>КМ Ялинкове</h1><a id="weather-temp" class="weather-temp" href="https://open-meteo.com/" target="_blank" rel="noopener" aria-label="Погода у Хмільній · Open-Meteo"></a></div><p class="queue">Черга 4.2 · Хмільна, Київська область</p></div></div><svg class="pines" viewBox="0 0 740 80" aria-hidden="true" focusable="false"><defs><g id="pine"><path d="M30 77V11" stroke="currentColor" stroke-width="3"/><path d="M30 5 16 26 23 24 10 43 20 40 5 60Q30 71 55 60L40 40 50 43 37 24 44 26Z" fill="currentColor"/><g fill="none" stroke="#dcebe3" stroke-linecap="round" stroke-linejoin="round"><path d="M26 12 30 6 34 12" stroke-width="3.2"/><path d="M19 24q5 2 9-1m7 0 6 2" stroke-width="3"/><path d="M14 40q6 3 12 0m10-1q4 3 10 3" stroke-width="3.5"/><path d="M9 58q7 4 15 3m14-1q6 1 12-1" stroke-width="4"/></g></g></defs><path d="M0 76Q130 62 265 76T520 72T740 76" fill="none" stroke="#bdcbb8"/><g color="#aabb9e"><use href="#pine" transform="translate(15 18) scale(.75)"/><use href="#pine" transform="translate(80 30) scale(.6)"/><use href="#pine" transform="translate(560 23) scale(.7)"/><use href="#pine" transform="translate(670 26) scale(.65)"/></g><g color="#46664d"><use href="#pine" transform="translate(39 0)"/><use href="#pine" transform="translate(615 6) scale(.9)"/></g></svg><section id="current-status" class="hero" aria-live="polite"><h2>Перевіряю графік…</h2><p>Черга 4.2</p></section><div id="cards" class="cards" aria-live="polite"><p class="unknown">Завантажую графік…</p></div><div class="actions"><button id="refresh">Оновити</button><span id="checked"></span></div><p class="footer">Час київський · графік може змінюватися<br><a href="https://www.dtek-krem.com.ua/ua/shutdowns" target="_blank" rel="noopener">Перевірити адресу в ДТЕК ↗</a> · <a href="https://t.me/dtek_ua" target="_blank" rel="noopener">Telegram ДТЕК</a></p><details id="operational"><summary>Ремонтні роботи та повідомлення ДТЕК</summary><aside id="address-status" aria-live="polite"></aside><aside id="notices" aria-live="polite"></aside></details></main><script>
 const $=s=>document.querySelector(s),min=t=>+t.slice(0,2)*60 + +t.slice(3),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const WEATHER_ENDPOINT=${JSON.stringify(WEATHER_URL)};
@@ -257,7 +257,7 @@ function withFact(d,log,nowMin){
  return {factFrom,factTo:nowMin,slots:slots.map(x=>({start:hhmm(x.s),end:x.e===1440?'24:00':hhmm(x.e),on:x.on,possible:x.possible,fact:x.fact}))};
 }
 function joinSlots(sl){const r=[];for(const s of sl){const l=r[r.length-1];if(l&&l.on===s.on&&!!l.possible===!!s.possible)l.end=s.end;else r.push({...s});}return r}
-function duration(n){return Math.floor(n/60)+' год'+(n%60?' '+n%60+' хв':'')}
+function duration(n){return n>0&&n<60?n+' хв':Math.floor(n/60)+' год'+(n%60?' '+n%60+' хв':'')}
 // Find the next actual state change across consecutive published days.
 function nextTransition(days,slot,now,dates=currentDates()){
  let end=now;
@@ -268,11 +268,38 @@ function nextTransition(days,slot,now,dates=currentDates()){
    const start=i*1440+min(part.start),stop=i*1440+min(part.end);
    if(stop<=now)continue;
    if(start>end)return null;
-   if(part.on!==slot.on||Boolean(part.possible)!==Boolean(slot.possible))return {minute:start,time:part.start,tomorrow:i>0};
+   if(part.on!==slot.on||Boolean(part.possible)!==Boolean(slot.possible))return {minute:start,time:part.start,tomorrow:i>0,on:part.on,possible:Boolean(part.possible)};
    end=stop;
   }
  }
  return null;
+}
+// When the light is planned to be back: skips a confirmed outage turning into a possible one.
+function nextLight(days,slot,now){let t=nextTransition(days,slot,now);while(t&&!t.on)t=nextTransition(days,t,t.minute);return t}
+function clockAt(iso){
+ const day=kyivDate(iso),yesterday=new Date(Date.parse(currentDates()[0]+'T12:00:00Z')-86400000).toISOString().slice(0,10);
+ return (day===currentDates()[0]?'':day===yesterday?'вчора ':day.slice(8)+'.'+day.slice(5,7)+' ')+'о '+hhmm(kyivMinute(iso));
+}
+// The last finished outage from the sensor log, only when both of its ends were seen.
+function lastOutage(log){
+ const on=Array.isArray(log)?log[log.length-1]:null,off=on?log[log.length-2]:null;
+ return on?.grid===true&&off?.grid===false?{from:off.at,to:on.at}:null;
+}
+function sensorStatus(g,data,slot,now){
+ const strong=t=>'<strong>'+esc(t)+'</strong>',minutes=(a,b)=>Math.max(1,Math.floor((b-a)/60000)),span=strong(duration(minutes(Date.parse(g.since),Date.now()))),at=esc(clockAt(g.since));
+ const planned=t=>strong(duration(t.minute-now))+'<small>за графіком '+(t.tomorrow?'завтра ':'')+'о '+esc(t.time)+'</small>';
+ const lines=[];
+ if(!g.grid){
+  const back=slot&&!slot.on?nextLight(data.days,slot,now):null;
+  lines.push('Без світла вже '+span+'<small>востаннє світло було '+at+'</small>');
+  lines.push(back?'Світло буде через '+planned(back):slot?.on?'За графіком світло вже мало б бути':'Час появи світла поки не відомий');
+ }else{
+  const next=slot?.on?nextTransition(data.days,slot,now):null,past=lastOutage(lastGridLog);
+  lines.push('Світло є вже '+span+'<small>з’явилось '+at+'</small>');
+  if(next)lines.push((next.possible?'Можливе відключення через ':'Відключення через ')+planned(next));
+  if(past)lines.push('Останній раз світла не було '+strong(duration(minutes(Date.parse(past.from),Date.parse(past.to))))+'<small>зникло '+esc(clockAt(past.from))+', з’явилось '+esc(clockAt(past.to))+'</small>');
+ }
+ return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+'<div class="status-caption">Датчик удома (EcoFlow)</div>';
 }
 function render(data){
  lastSchedule=data;
@@ -280,10 +307,10 @@ function render(data){
  const slot=valid?today.slots.find(s=>now>=min(s.start)&&now<min(s.end)):null,hero=$('#current-status');
  hero.className='hero'+(slot?.on?' on':'');
  const g=lastGrid&&typeof lastGrid.grid==='boolean'&&Date.now()-Date.parse(lastGrid.updated)<600000?lastGrid:null;
- const gNext=g&&slot?nextTransition(data.days,slot,now):null,gAt=g?new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit'}).format(new Date(g.since)):'',gFor=g?Math.max(0,Math.round((Date.now()-Date.parse(g.since))/60000)):0;
  if(g){
-  if(!g.grid){hero.className='hero';hero.innerHTML='<h2>• Світла немає</h2><p>Зникло о <strong>'+esc(gAt)+'</strong> · '+duration(gFor)+(gNext&&!slot.on?' · за графіком з’явиться о <strong>'+esc(gNext.time)+'</strong>':'')+'</p><div class="status-caption">Датчик удома (EcoFlow), не графік</div>';}
-  else{hero.className='hero on';hero.innerHTML='<h2>• '+(gFor<180?'Світло з’явилось':'Світло є')+'</h2><p>'+(gFor<180?'О <strong>'+esc(gAt)+'</strong>':'З '+esc(gAt))+(gNext&&slot.on?' · наступне відключення за графіком о <strong>'+esc(gNext.time)+'</strong>':'')+'</p><div class="status-caption">Датчик удома (EcoFlow), не графік</div>';}
+  const recent=g.grid&&Date.now()-Date.parse(g.since)<180*60000;
+  hero.className='hero'+(g.grid?' on':'');
+  hero.innerHTML='<h2>• '+(!g.grid?'Світла немає':recent?'Світло з’явилось':'Світло є')+'</h2>'+sensorStatus(g,data,slot,now);
  }else{
  const repair=lastAddress&&lastAddress.available&&lastAddress.outage&&(!lastAddress.restorationAt||Date.now()<Date.parse(lastAddress.restorationAt))?lastAddress:null;
  if(repair){hero.className='hero';hero.innerHTML='<h2>• Зараз світла немає</h2><p>'+esc(repair.reason||'Відключення за адресою')+(repair.restorationTime?' · відновлення орієнтовно до <strong>'+esc(repair.restorationTime.split(' ')[0])+'</strong>':'')+'</p><div class="status-caption">Повідомлення ДТЕК за адресою, не за графіком</div>';}
