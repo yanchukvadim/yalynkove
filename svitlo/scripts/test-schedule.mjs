@@ -152,7 +152,8 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const page=await (await worker.fetch(new Request('https://example.com/'))).text();
  const script=page.match(/<script>([\s\S]*?)<\/script>/)[1].split("function refreshAll(){")[0];
  const hero={};
- const document={querySelector:s=>s==='#current-status'?hero:{}};
+ const cards={},document={querySelector:s=>s==='#current-status'?hero:s==='#cards'?cards:{}};
+ const today=()=>cards.innerHTML.split('</section>')[0].replace(/<small>/g,' · ').replace(/<[^>]*>/g,'|');
  class Clock extends Date{constructor(...a){super(...(a.length?a:[Clock.at]))}static now(){return Clock.at}}
  const show=(at,slots,log,tomorrow)=>{
   Clock.at=Date.parse(at);
@@ -170,10 +171,14 @@ test('sensor status counts time without light, time until it returns',async()=>{
  assert.match(text,/З’явиться о 20:00, через 3 год 15 хв/);
  text=show('2026-12-26T10:56:00Z',plan,log);
  assert.match(text,/Світло єз 01:31, вже 11 год 25 хв\nСвітла не буде з 13:30, через 34 хв/);
+ assert.match(today(),/00:00 — 01:31 · вже було/);assert.match(today(),/13:30 — 20:00 · буде за графіком/);
  assert.match(show('2026-12-25T23:20:00Z',plan,log.slice(0,1)),/з 25 грудня 22:40, вже 2 год 40 хв/);
+ show('2026-12-26T14:45:00Z',plan,cut);
+ assert.match(today(),/13:33 — 20:00 · триває зараз, кінець за графіком/);
  // Overdue: the plan says the light is on, so no return time is invented.
  text=show('2026-12-26T18:20:00Z',plan,cut);
  assert.match(text,/За графіком світло вже мало б бути/);assert.doesNotMatch(text,/З’явиться/);
+ assert.match(today(),/13:33 — \? · триває зараз, поза графіком/);assert.match(today(),/без світла: 8 год 18 хв/);
  // Across midnight, and a confirmed outage turning into a possible one is not a return.
  const late=[slot('00:00','13:30',true),slot('13:30','24:00',false)];
  assert.match(show('2026-12-26T14:45:00Z',late,cut,[slot('00:00','01:00',false,true),slot('01:00','24:00',true)]),/З’явиться завтра о 01:00, через 8 год 15 хв/);
