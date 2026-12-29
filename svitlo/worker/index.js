@@ -284,7 +284,8 @@ function clockAt(iso){
 function sensorStatus(g,data,slot,now){
  const strong=t=>'<strong>'+esc(t)+'</strong>',passed=Math.max(1,Math.floor((Date.now()-Date.parse(g.since))/60000));
  const planned=(t,word)=>(t.tomorrow?'завтра ':'')+word+' '+strong(t.time)+', <span>через '+strong(duration(t.minute-now))+'</span>';
- const lines=['з '+strong(clockAt(g.since))+', <span>вже '+strong(duration(passed))+'</span>'];
+ // unseen_from: the sensor was blind until g.since, so the moment of the change is not known
+ const lines=[g.unseen_from?'змінилося між '+strong(clockAt(g.unseen_from))+' і '+strong(clockAt(g.since))+', <span>датчик тоді не працював</span>':'з '+strong(clockAt(g.since))+', <span>вже '+strong(duration(passed))+'</span>'];
  if(!g.grid){
   const back=slot&&!slot.on?nextLight(data.days,slot,now):null;
   lines.push(back?'З’явиться '+planned(back,'о'):slot?.on?'За графіком світло вже мало б бути':'Час появи світла поки не відомий');

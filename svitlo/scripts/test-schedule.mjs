@@ -158,7 +158,7 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const show=(at,slots,log,tomorrow)=>{
   Clock.at=Date.parse(at);
   const ui=new Function('document','setInterval','fetch','Date',script+';return {render,set:(g,l)=>{lastGrid=g;lastGridLog=l}}')(document,()=>{},async()=>{throw Error()},Clock);
-  const last=log.at(-1);ui.set({grid:last.grid,since:last.at,updated:at},log);
+  const last=log.at(-1);ui.set({grid:last.grid,since:last.at,updated:at,unseen_from:log.at(-2)?.grid===null?log.at(-2).at:null},log);
   ui.render({days:[{date:'2026-12-26',available:true,slots},{date:'2026-12-27',available:Boolean(tomorrow),slots:tomorrow}]});
   return hero.innerHTML.replace(/<\/p>/g,'\n').replace(/<[^>]*>/g,'');
  };
@@ -183,4 +183,9 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const late=[slot('00:00','13:30',true),slot('13:30','24:00',false)];
  assert.match(show('2026-12-26T14:45:00Z',late,cut,[slot('00:00','01:00',false,true),slot('01:00','24:00',true)]),/З’явиться завтра о 01:00, через 8 год 15 хв/);
  assert.match(show('2026-12-26T14:45:00Z',late,cut),/Час появи світла поки не відомий/);
+ // The sensor was blind when the light came back: no invented time, the pause is filled from the plan.
+ const night=[slot('00:00','08:30',false),slot('08:30','24:00',true)];
+ text=show('2026-12-26T07:30:00Z',night,[{at:'2026-12-25T20:00:00Z',grid:false},{at:'2026-12-26T01:03:00Z',grid:null},{at:'2026-12-26T07:21:00Z',grid:true}]);
+ assert.match(text,/змінилося між 03:03 і 09:21, датчик тоді не працював/);assert.doesNotMatch(text,/вже/);
+ assert.match(today(),/00:00 — 08:30 · вже було/);
 });
