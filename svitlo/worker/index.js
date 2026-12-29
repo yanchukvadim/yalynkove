@@ -250,9 +250,9 @@ function withFact(d,log,nowMin){
  }
  if(factFrom===null)return null;
  // an outage the plan does not have is counted only up to now: nobody knows its end
- // the real state now overrides the rest of the current plan slot (e.g. light came back before the planned end)
+ // light during a planned cut: the cut is over only if the light came back in its last hour; otherwise the cut may just be late, the plan stays
  const last=log[log.length-1];
- if(typeof last.grid==='boolean'&&kyivDate(Date.now())===d.date){const cur=d.slots.find(s=>nowMin>=min(s.start)&&nowMin<min(s.end));if(cur&&(last.grid||!cur.on))for(let m=nowMin;m<min(cur.end);m++)a[m]={on:last.grid,possible:false,fact:false};}
+ if(typeof last.grid==='boolean'&&kyivDate(Date.now())===d.date){const cur=d.slots.find(s=>nowMin>=min(s.start)&&nowMin<min(s.end));if(cur&&(!last.grid?!cur.on:cur.on||(kyivDate(last.at)===d.date&&kyivMinute(last.at)>min(cur.start)&&min(cur.end)-nowMin<=60)))for(let m=nowMin;m<min(cur.end);m++)a[m]={on:last.grid,possible:false,fact:false};}
  const slots=[];for(let m=0;m<1440;m++){const x=a[m]||{on:true,possible:false,fact:false},l=slots[slots.length-1];if(l&&l.on===x.on&&l.possible===x.possible&&l.fact===x.fact)l.e=m+1;else slots.push({s:m,e:m+1,...x});}
  // merge neighbours with the same on/off for the off-list (fact and plan pieces of one outage read as one)
  return {factFrom,factTo:nowMin,slots:slots.map(x=>({start:hhmm(x.s),end:x.e===1440?'24:00':hhmm(x.e),on:x.on,possible:x.possible,fact:x.fact}))};
@@ -291,6 +291,8 @@ function sensorStatus(g,data,slot,now){
   lines.push(back?'З’явиться '+planned(back,'о'):slot?.on?'За графіком світло вже мало б бути':'Час появи світла поки не відомий');
  }else{
   const next=slot?.on?nextTransition(data.days,slot,now):null;
+  const cutEnd=slot&&!slot.on&&!slot.possible?nextLight(data.days,slot,now):null;
+  if(cutEnd)lines.push('За графіком світла немає <span>з '+strong(slot.start)+' до '+strong((cutEnd.tomorrow?'завтра ':'')+cutEnd.time)+'</span>');
   if(next)lines.push((next.possible?'Світла може не бути ':'Світла не буде ')+planned(next,'з'));
  }
  return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+'<div class="status-caption">Зараз — за датчиком удома, далі — за графіком ДТЕК</div>';
@@ -315,9 +317,9 @@ function render(data){
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
  const off=offSlots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
  const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+(s.fact?' fact':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.on?' · зі світлом':' · без світла')+(s.fact?' · фактично':''))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
- return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+(d.aged?'<p class="notice-empty">Джерело давно не оновлювалося, ДТЕК міг змінити графік.</p>':'')+timeline+(d.available?'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(off.length?off.map(s=>{const overdue=!i&&fx&&slot?.on&&g&&!g.grid&&min(s.end)===now,past=!i&&!overdue&&min(s.end)<=now,current=!i&&!past&&min(s.start)<=now;
-  const note=s.possible?'можливе відключення':i?'':past?(fx?'вже було':'вже минуло'):overdue?'триває зараз, поза графіком':current?'триває зараз, кінець за графіком':'буде за графіком';
-  return '<span'+(past?' class="elapsed"':'')+'>'+esc(s.start)+' — '+(overdue?'?':esc(s.end==='24:00'?'00:00':s.end))+(note?'<small>'+note+'</small>':'')+'</span>';}).join(''):'Відключень немає')+'</div><p class="totals">'+'Разом за день<br>без світла: '+duration(total)+'<br>зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
+ return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+(d.aged?'<p class="notice-empty">Джерело давно не оновлювалося, ДТЕК міг змінити графік.</p>':'')+timeline+(d.available?'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(off.length?off.map(s=>{const late=!i&&fx&&g?.grid&&slot&&!slot.on&&min(s.start)===now,overdue=!i&&fx&&slot?.on&&g&&!g.grid&&min(s.end)===now,past=!i&&!overdue&&min(s.end)<=now,current=!i&&!past&&min(s.start)<=now;
+  const note=s.possible?'можливе відключення':i?'':late?'за графіком, але світло зараз є':past?(fx?'вже було':'вже минуло'):overdue?'триває зараз, поза графіком':current?'триває зараз, кінець за графіком':'буде за графіком';
+  return '<span'+(past?' class="elapsed"':'')+'>'+esc(late&&Date.parse(g.since)<=Date.now()-(now-min(slot.start))*60000?slot.start:s.start)+' — '+(overdue?'?':esc(s.end==='24:00'?'00:00':s.end))+(note?'<small>'+note+'</small>':'')+'</span>';}).join(''):'Відключень немає')+'</div><p class="totals">'+'Разом за день<br>без світла: '+duration(total)+'<br>зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
  }).join('');
  $('#checked').textContent='Дані перевірено '+new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(data.checkedAt||Date.now()));
 }
