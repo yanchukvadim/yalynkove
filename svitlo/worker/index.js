@@ -3,8 +3,9 @@ const SOURCE='https://bezsvitla.com.ua/kyivska-oblast/cherha-4-2';
 const MIRRORS=[
  ['osinniy/outage-data-ua-clean',5000],
  ['uapowerguardkit/outage-data-ua',5000], // formerly Baskerville42/outage-data-ua
- ['AlexSoft132/outage-data',5000]
-].flatMap(([repo,timeout])=>{const link='https://github.com/'+repo+'/blob/main/data/kyiv-region.json';return [['https://raw.githubusercontent.com/'+repo+'/main/data/kyiv-region.json',timeout,link],['https://cdn.jsdelivr.net/gh/'+repo+'@main/data/kyiv-region.json',timeout,link]];});
+ ['AlexSoft132/outage-data',5000],
+ ['hasshowl/outage-schedules-ua',5000,'data','kyiv-region.json']
+].flatMap(([repo,timeout,branch='main',path='data/kyiv-region.json'])=>{const link='https://github.com/'+repo+'/blob/'+branch+'/'+path;return [['https://raw.githubusercontent.com/'+repo+'/'+branch+'/'+path,timeout,link],['https://cdn.jsdelivr.net/gh/'+repo+'@'+branch+'/'+path,timeout,link]];});
 const MAX_MIRROR_AGE=60*60*1000,MAX_SAVED_AGE=6*60*60*1000,MAX_AGED_MIRROR=30*60*60*1000;
 const kyivDate=value=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(value));
 const time=minutes=>String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
@@ -264,7 +265,7 @@ function nextTransition(days,slot,now,dates=currentDates()){
  let end=now;
  for(let i=0;i<days.length;i++){
   const day=days[i];
-  if(!day.available||day.stale||day.date!==dates[i])return null;
+  if(!day.available||day.date!==dates[i])return null;
   for(const part of day.slots){
    const start=i*1440+min(part.start),stop=i*1440+min(part.end);
    if(stop<=now)continue;
@@ -295,11 +296,11 @@ function sensorStatus(g,data,slot,now){
   if(cutEnd)lines.push('За графіком світла немає <span>з '+strong(slot.start)+' до '+strong((cutEnd.tomorrow?'завтра ':'')+cutEnd.time)+'</span>');
   if(next)lines.push((next.possible?'Світла може не бути ':'Світла не буде ')+planned(next,'з'));
  }
- return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+'<div class="status-caption">Зараз — за датчиком удома, далі — за графіком ДТЕК</div>';
+ return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+'<div class="status-caption">Зараз — за датчиком удома, далі — за '+(data.days[0].stale||data.days[0].aged?'останнім відомим ':'')+'графіком ДТЕК</div>';
 }
 function render(data){
  lastSchedule=data;
- const now=currentMinute(),today=data.days[0],valid=today.available&&!today.stale&&today.date===currentDates()[0];
+ const now=currentMinute(),today=data.days[0],valid=today.available&&today.date===currentDates()[0];
  const slot=valid?today.slots.find(s=>now>=min(s.start)&&now<min(s.end)):null,hero=$('#current-status');
  hero.className='hero'+(slot?.on?' on':'');
  const g=lastGrid&&typeof lastGrid.grid==='boolean'&&Date.now()-Date.parse(lastGrid.updated)<600000?lastGrid:null;
@@ -311,15 +312,15 @@ function render(data){
  if(repair){hero.className='hero';hero.innerHTML='<h2>• Зараз світла немає</h2><p>'+esc(repair.reason||'Відключення за адресою')+(repair.restorationTime?' · відновлення орієнтовно до <strong>'+esc(repair.restorationTime.split(' ')[0])+'</strong>':'')+'</p><div class="status-caption">Повідомлення ДТЕК за адресою, не за графіком</div>';}
  else{
  const next=slot?nextTransition(data.days,slot,now):null;
- hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+(today.stale?'Не вдалося оновити графік':'Очікую актуальний графік')+'</p>';}}
+ hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+'Очікую актуальний графік'+'</p>';}}
  $('#cards').innerHTML=data.days.map((d0,i)=>{
  const fx=!i&&valid?withFact(d0,lastGridLog,now):null,d=fx?{...d0,slots:fx.slots}:d0,offSlots=fx?joinSlots(fx.slots):d.slots;
  const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
  const off=offSlots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0);
  const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+(s.fact?' fact':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.on?' · зі світлом':' · без світла')+(s.fact?' · фактично':''))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
- return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale?'<p class="notice-empty stale">Збережений графік. Оновлення поки недоступне.</p>':'')+(d.aged?'<p class="notice-empty">Джерело давно не оновлювалося, ДТЕК міг змінити графік.</p>':'')+timeline+(d.available?'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(off.length?off.map(s=>{const late=!i&&fx&&g?.grid&&slot&&!slot.on&&min(s.start)===now,overdue=!i&&fx&&slot?.on&&g&&!g.grid&&min(s.end)===now,past=!i&&!overdue&&min(s.end)<=now,current=!i&&!past&&min(s.start)<=now;
+ return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(d.stale||d.aged?'<p class="notice-empty stale">Останній відомий графік. Новіших даних від ДТЕК поки немає, тож він міг змінитися.</p>':'')+timeline+(d.available?'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(off.length?off.map(s=>{const late=!i&&fx&&g?.grid&&slot&&!slot.on&&min(s.start)===now,overdue=!i&&fx&&slot?.on&&g&&!g.grid&&min(s.end)===now,past=!i&&!overdue&&min(s.end)<=now,current=!i&&!past&&min(s.start)<=now;
   const note=s.possible?'можливе відключення':i?'':late?'за графіком світла немає, але зараз воно є':past?(fx?'світла не було':'за графіком світла не було'):overdue?'зараз світла немає, хоча за графіком має бути':current?'зараз світла немає, з’явиться за графіком':'за графіком світла не буде';
-  return '<span'+(past?' class="elapsed"':'')+'>'+esc(late&&Date.parse(g.since)<=Date.now()-(now-min(slot.start))*60000?slot.start:s.start)+' — '+(overdue?'?':esc(s.end==='24:00'?'00:00':s.end))+(note?'<small>'+note+'</small>':'')+'</span>';}).join(''):'Відключень немає')+'</div><p class="totals">'+'Разом за день<br>без світла: '+duration(total)+'<br>зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
+  return '<span'+(past?' class="elapsed"':'')+'>'+esc(late&&Date.parse(g.since)<=Date.now()-(now-min(slot.start))*60000?slot.start:s.start)+' — '+(overdue?'?':esc(s.end==='24:00'?'00:00':s.end))+(note?'<small>'+note+'</small>':'')+'</span>';}).join(''):'Відключень немає')+'</div><p class="totals">'+'Разом за день<br>без світла: '+duration(total)+'<br>зі світлом: '+duration(1440-total)+'</p>':'<p class="unknown">'+esc(i?data.days[0].stale||data.days[0].aged?'Графіка на завтра поки немає: нові дані від ДТЕК не надходять. З’явиться тут, щойно надійдуть.':'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
  }).join('');
  $('#checked').textContent='Дані перевірено '+new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(data.checkedAt||Date.now()));
 }
