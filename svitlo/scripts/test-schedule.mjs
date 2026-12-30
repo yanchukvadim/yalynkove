@@ -180,7 +180,7 @@ test('sensor status counts time without light, time until it returns',async()=>{
  // Overdue: the plan says the light is on, so no return time is invented.
  text=show('2026-12-26T18:20:00Z',plan,cut);
  assert.match(text,/За графіком світло вже мало б бути/);assert.doesNotMatch(text,/З’явиться/);
- assert.match(today(),/13:33 — \? · зараз світла немає, хоча за графіком має бути/);assert.match(today(),/без світла: 8 год 18 хв/);
+ assert.match(today(),/13:33 — \? · зараз світла немає, хоча за графіком має бути до 00:00/);assert.match(today(),/без світла: від 8 год 18 хв до 11 год 58 хв/);assert.match(today(),/зі світлом: від 12 год 2 хв до 15 год 42 хв/);
  // Across midnight, and a confirmed outage turning into a possible one is not a return.
  const late=[slot('00:00','13:30',true),slot('13:30','24:00',false)];
  assert.match(show('2026-12-26T14:45:00Z',late,cut,[slot('00:00','01:00',false,true),slot('01:00','24:00',true)]),/З’явиться завтра о 01:00, через 8 год 15 хв/);
@@ -222,8 +222,18 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const at='2026-12-26T13:53:00Z';
  text=show(at,day,off,null,{},{emergency:true},{address});
  assert.match(text,/Орієнтовно з’явиться до 19:43, через 3 год 50 хв/);assert.match(text,/Причина: Екстрені відключення/);assert.doesNotMatch(text,/18:30/);
- assert.match(today(),/09:44 — \? · зараз світла немає, орієнтовно з’явиться до 19:43/);
- assert.match(show(at,day,off,null,{},{},{address:{...address,restorationTime:'03:43 27.12.2026'}}),/завтра до 03:43, через 11 год 50 хв/);
+ assert.match(today(),/09:44 — 19:43 · зараз світла немає, орієнтовно з’явиться до 19:43/);assert.match(today(),/20:00 — 00:00/);assert.match(today(),/без світла: 22 год 54 хв/);
+ assert.match(show(at,day,off,null,{},{},{address:{...address,restorationTime:'03:43 27.12.2026'}}),/завтра до 03:43, через 11 год 50 хв/);assert.match(today(),/09:44 — 00:00 · зараз/);
+ // The plan is in force and has a cut at DTEK's time (31.12.2026 00:39): that time is not promised, all four places follow the plan.
+ const night2=[slot('00:00','00:30',false),slot('00:30','03:30',true),slot('03:30','13:00',false),slot('13:00','14:00',true),slot('14:00','23:00',false),slot('23:00','24:00',true)];
+ const late2={address:{...address,restorationTime:'03:43 26.12.2026',updatedAt:'00:20 26.12.2026',reportedAt:'2026-12-25T22:20:00Z'}},dark=[{at:'2026-12-25T16:20:00Z',grid:false}];
+ text=show('2026-12-25T22:39:00Z',night2,dark,null,{},{},late2);
+ assert.match(text,/За графіком світло вже мало б бути, з 00:30 до 03:30/);assert.match(text,/наступне о 13:00/);assert.match(text,/ДТЕК о 00:20 писав про екстрене відключення до 03:43/);assert.doesNotMatch(text,/Орієнтовно з’явиться/);
+ assert.match(today(),/00:00 — \? · зараз світла немає, хоча за графіком має бути до 03:30/);assert.match(today(),/03:30 — 13:00/);
+ assert.match(today(),/без світла: від 19 год 9 хв до 22 год/);assert.match(today(),/зі світлом: від 2 год до 4 год 51 хв/);assert.match(cards.innerHTML,/unsure/);
+ // Emergency: the plan is not in force, so DTEK's time holds and the light goes on from it.
+ text=show('2026-12-25T22:39:00Z',night2,dark,null,{},{emergency:true},late2);
+ assert.match(text,/Орієнтовно з’явиться до 03:43/);assert.match(today(),/00:00 — 03:43/);assert.doesNotMatch(today(),/03:30|unsure/);assert.match(today(),/без світла: 12 год 43 хв/);
  // Not used: written before this outage, already passed, or the light is on.
  for(const more of [{reportedAt:'2026-12-26T07:00:00Z'},{restorationTime:'15:00 26.12.2026'},{outage:false}])assert.match(show(at,day,off,null,{},{},{address:{...address,...more}}),/З’явиться о 18:30/);
  assert.doesNotMatch(show(at,day,morning,null,{},{},{address}),/19:43/);
