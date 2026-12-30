@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import worker, {isEmergency, getSchedule, parseMirror, parseSchedule } from '../worker/index.js';
+import worker, {isEmergency,parseNotices, getSchedule, parseMirror, parseSchedule } from '../worker/index.js';
 
 const now=Date.parse('2026-11-13T13:00:00Z');
 const today='2026-11-13',tomorrow='2026-11-14';
@@ -157,10 +157,10 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const cards={},document={querySelector:s=>s==='#current-status'?hero:s==='#cards'?cards:{}};
  const today=()=>cards.innerHTML.split('</section>')[0].replace(/<small>/g,' · ').replace(/<[^>]*>/g,'|');
  class Clock extends Date{constructor(...a){super(...(a.length?a:[Clock.at]))}static now(){return Clock.at}}
- const show=(at,slots,log,tomorrow,more,top)=>{
+ const show=(at,slots,log,tomorrow,more,top,extra={})=>{
   Clock.at=Date.parse(at);
-  const ui=new Function('document','setInterval','fetch','Date',script+';return {render,set:(g,l)=>{lastGrid=g;lastGridLog=l}}')(document,()=>{},async()=>{throw Error()},Clock);
-  const last=log.at(-1);ui.set({grid:last.grid,since:last.at,updated:at,unseen_from:log.at(-2)?.grid===null?log.at(-2).at:null},log);
+  const ui=new Function('document','setInterval','fetch','Date',script+';return {render,set:(g,l,x)=>{lastGrid=g;lastGridLog=l;lastAddress=x.address||null;lastNotices=x.notices||null}}')(document,()=>{},async()=>{throw Error()},Clock);
+  const last=log.at(-1);ui.set({grid:last.grid,since:last.at,updated:at,unseen_from:log.at(-2)?.grid===null?log.at(-2).at:null},log,extra);
   ui.render({days:[{date:'2026-12-26',available:true,slots,...more},{date:'2026-12-27',available:Boolean(tomorrow),slots:tomorrow}],...top});
   return hero.innerHTML.replace(/<\/p>/g,'\n').replace(/<[^>]*>/g,'');
  };
@@ -217,6 +217,25 @@ test('sensor status counts time without light, time until it returns',async()=>{
  assert.match(today(),/Діють екстрені відключення/);assert.match(today(),/09:44 — 18:30 · зараз світла немає, час появи орієнтовний/);
  text=show('2026-12-26T13:53:00Z',day,off);
  assert.doesNotMatch(text+cards.innerHTML,/екстрен|рієнтовн/);assert.match(text,/З’явиться о 18:30/);
+ // DTEK's message for the address (31.12.2026 00:20): its time wins over the plan in both cards.
+ const address={available:true,outage:true,stale:true,reason:'Екстрені відключення (аварійне)',restorationTime:'19:43 26.12.2026',updatedAt:'15:20 26.12.2026',reportedAt:'2026-12-26T13:20:00Z'};
+ const at='2026-12-26T13:53:00Z';
+ text=show(at,day,off,null,{},{emergency:true},{address});
+ assert.match(text,/Орієнтовно з’явиться до 19:43, через 3 год 50 хв/);assert.match(text,/Причина: Екстрені відключення/);assert.doesNotMatch(text,/18:30/);
+ assert.match(today(),/09:44 — \? · зараз світла немає, орієнтовно з’явиться до 19:43/);
+ assert.match(show(at,day,off,null,{},{},{address:{...address,restorationTime:'03:43 27.12.2026'}}),/завтра до 03:43, через 11 год 50 хв/);
+ // Not used: written before this outage, already passed, or the light is on.
+ for(const more of [{reportedAt:'2026-12-26T07:00:00Z'},{restorationTime:'15:00 26.12.2026'},{outage:false}])assert.match(show(at,day,off,null,{},{},{address:{...address,...more}}),/З’явиться о 18:30/);
+ assert.doesNotMatch(show(at,day,morning,null,{},{},{address}),/19:43/);
+ // The channel says "back to the schedules": the notice in the copies is older.
+ const plan1={kind:'plan',publishedAt:'2026-12-26T13:25:00Z'},cut1={kind:'emergency',publishedAt:'2026-12-26T13:40:00Z'};
+ assert.doesNotMatch(show(at,day,off,null,{},{emergency:true},{notices:[plan1]}),/екстрен/);
+ assert.match(show(at,day,off,null,{},{emergency:true},{notices:[cut1,plan1]}),/екстрен/);
+});
+test('channel messages tell a return to the schedules from emergency cuts',()=>{
+ const post=(id,at,text)=>'<div data-post="dtek_ua/'+id+'"><div class="tgme_widget_message_text">'+text+'</div><a class="tgme_widget_message_date"><time datetime="'+at+'"></time></a></div>';
+ const html=post(1,'2026-12-30T16:10:33+00:00','На Київщині продовжують діяти екстрені відключення.')+post(2,'2026-12-30T22:25:53+00:00','Київська область: ситуацію стабілізовано. Також повертаємось до графіків відключень.');
+ assert.deepEqual(parseNotices(html,Date.parse('2026-12-30T22:40:00Z')).map(m=>m.kind),['plan','emergency']);
 });
 test('the emergency notice comes from the newest readable copy and goes away with it',()=>{
  const at=h=>new Date(now-h*3600000).toISOString();
