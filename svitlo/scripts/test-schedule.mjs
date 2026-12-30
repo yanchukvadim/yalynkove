@@ -121,7 +121,9 @@ test('hero follows continuous outages across midnight and keeps uncertain endpoi
  const script=page.match(/<script>([\s\S]*?)<\/script>/)[1].split("function refreshAll(){")[0];
  const nodes=new Map();
  const document={querySelector:s=>{if(!nodes.has(s))nodes.set(s,{});return nodes.get(s)}};
- const ui=new Function('document','setInterval',script+';return {render,nextTransition,setClock:(date,time)=>{currentDates=()=>[date,new Date(Date.parse(date+"T12:00:00Z")+86400000).toISOString().slice(0,10)];currentMinute=()=>time}}')(document,()=>{});
+ class Clock extends Date{constructor(...a){super(...(a.length?a:[Clock.at]))}static now(){return Clock.at}}
+ const ui=new Function('document','setInterval','Date',script+';return {render}')(document,()=>{},Clock);
+ ui.setClock=(date,time)=>{Clock.at=Date.parse(date+'T00:00:00+02:00')+time*60000};
  const dates=['2026-12-11','2026-12-12'];
  const slot=(start,end,on,possible=false)=>({start,end,on,possible});
  const day=(date,slots)=>({date,available:true,slots});
@@ -147,7 +149,9 @@ test('hero follows continuous outages across midnight and keeps uncertain endpoi
  const laterCut=day(dates[1],[slot('00:00','08:00',true),slot('08:00','24:00',false)]);
  assert.match(show([onAllDay,laterCut]),/Наступне відключення завтра о <strong>08:00<\/strong> · через 11 год/);
  const possible=day(dates[1],[slot('00:00','01:30',false,true),slot('01:30','24:00',true)]);
- assert.equal(ui.nextTransition([today,possible],today.slots[1],23*60,dates).minute,1440);
+ ui.setClock(dates[0],23*60);
+ // A confirmed outage turning into a possible one is not a return of the light.
+ assert.match(show([today,possible]),/завтра о <strong>01:30<\/strong> · через 2 год 30 хв/);
 });
 
 test('sensor status counts time without light, time until it returns',async()=>{
@@ -189,20 +193,20 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const night=[slot('00:00','08:30',false),slot('08:30','24:00',true)];
  text=show('2026-12-26T07:30:00Z',night,[{at:'2026-12-25T20:00:00Z',grid:false},{at:'2026-12-26T01:03:00Z',grid:null},{at:'2026-12-26T07:21:00Z',grid:true}]);
  assert.match(text,/змінилося між 03:03 і 09:21, датчик тоді не працював/);assert.doesNotMatch(text,/вже/);
- assert.match(today(),/00:00 — 08:30 · світла не було/);
+ assert.match(today(),/00:00 — 08:30 · світла не було, частину часу — за графіком/);
  // The cut is late: it stays in the list (29.12.2026: at 09:32 the whole 09:30 — 18:30 had vanished).
  const day=[slot('00:00','08:30',false),slot('08:30','09:30',true),slot('09:30','18:30',false),slot('18:30','20:00',true),slot('20:00','24:00',false)];
  const morning=[{at:'2026-12-25T21:54:00Z',grid:false},{at:'2026-12-26T06:55:30Z',grid:true}];
  text=show('2026-12-26T07:32:00Z',day,morning);
  assert.match(text,/За графіком світла немає з 09:30 до 18:30/);
- assert.match(today(),/00:00 — 08:55 · світла не було/);assert.match(today(),/09:30 — 18:30 · за графіком світла немає, але зараз воно є/);
- assert.match(today(),/20:00 — 00:00 · за графіком світла не буде/);assert.match(today(),/без світла: 21 год 53 хв/);
- // Light for a while inside a long cut: the rest of the plan stays. Light in its last hour: the cut is over.
+ assert.match(today(),/00:00 — 08:55 · світла не було/);assert.match(today(),/09:32 — 18:30 · за графіком світла немає з 09:30, але зараз воно є/);
+ assert.match(today(),/20:00 — 00:00 · за графіком світла не буде/);assert.match(today(),/без світла: від 12 год 55 хв до 21 год 53 хв/);
+ // Light inside a cut: the rest of the plan stays as a possibility, whatever is left of it.
  const inside=[...morning,{at:'2026-12-26T07:40:00Z',grid:false},{at:'2026-12-26T09:00:00Z',grid:true}];
  show('2026-12-26T09:10:00Z',day,inside);
- assert.match(today(),/09:40 — 11:00 · світла не було/);assert.match(today(),/11:10 — 18:30 · за графіком світла немає, але зараз воно є/);
+ assert.match(today(),/09:40 — 11:00 · світла не було/);assert.match(today(),/11:10 — 18:30 · за графіком світла немає з 09:30, але зараз воно є/);
  show('2026-12-26T15:50:00Z',day,[...inside.slice(0,3),{at:'2026-12-26T15:45:00Z',grid:true}]);
- assert.match(today(),/09:40 — 17:45 · світла не було/);assert.doesNotMatch(today(),/18:30/);
+ assert.match(today(),/09:40 — 17:45 · світла не було/);assert.match(today(),/17:50 — 18:30 · за графіком світла немає з 09:30, але зараз воно є/);assert.match(today(),/без світла: від 21 год до 21 год 40 хв/);
  // The sources stopped (29.12.2026 15:53): the last known schedule still gives the time above and the facts below.
  for(const more of [{stale:true},{aged:true}]){
   text=show('2026-12-26T13:53:00Z',day,[...morning,{at:'2026-12-26T07:44:24Z',grid:false}],null,more);

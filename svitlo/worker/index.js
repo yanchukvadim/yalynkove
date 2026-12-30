@@ -50,9 +50,12 @@ export function parseMirror(data,expected,now=Date.now(),{maxAge=MAX_MIRROR_AGE,
  return {date:expected,available:true,updated:data.fact.updateFact||data.fact.update||null,slots:validateSlots(slots),source:{name:'Дані ДТЕК · відкрита копія',url:link},fallback:true,collectedAt:data.lastUpdated};
 }
 // DTEK's own notice from the newest readable copy that carries it: during emergency cuts the hourly plan is not in force.
-export function isEmergency(copies,now=Date.now()){
+export function isEmergency(copies,now=Date.now()){return emergencyNotice(copies,now)===true}
+// null: no copy with a readable notice, nothing is known
+function emergencyNotice(copies,now){
  const newest=copies.filter(d=>d?.regionId==='kyiv-region'&&'attention' in d&&d.lastUpdateStatus?.ok===true&&now-Date.parse(d.lastUpdated)<=MAX_SAVED_AGE&&Date.parse(d.lastUpdated)<=now+300000).sort((a,b)=>Date.parse(b.lastUpdated)-Date.parse(a.lastUpdated))[0];
- const text=String(newest?.attention?.text??'');
+ if(!newest)return null;
+ const text=String(newest.attention?.text??'');
  return /(екстрен|аварійн)[а-яіїєґ’']*\s+відключен/i.test(text)&&!/скасован|завершен|повертаємо/i.test(text);
 }
 async function fetchText(url,fetcher,timeout=6000){
@@ -63,11 +66,11 @@ async function fetchText(url,fetcher,timeout=6000){
 export async function getSchedule({fetcher=fetch,now=Date.now(),cache=null,origin='https://khmilna-light.yanchuk-vadim.chatgpt.site'}={}){
  const ds=dates(now),checkedAt=new Date(now).toISOString();
  const primary=ds.map(async(date,i)=>{try{const d=parseSchedule(await fetchText(SOURCE+(i?'/grafik-na-zavtra':''),fetcher),date);return {...d,source:{name:'Без світла',url:SOURCE+(i?'/grafik-na-zavtra':'')}};}catch{return {date,available:false};}});
- let emergency=false;
+ let emergency=null;
  const mirror=(async()=>{
   const found=(await Promise.all(MIRRORS.map(async([url,timeout,link])=>{try{return {link,data:JSON.parse(await fetchText(url+'?v='+Math.floor(now/60000),fetcher,timeout))};}catch{return null;}}))).filter(m=>m&&Number.isFinite(Date.parse(m.data?.lastUpdated))).sort((a,b)=>Date.parse(b.data.lastUpdated)-Date.parse(a.data.lastUpdated));
   const pick=(date,maxAge)=>{let missing=null;for(const m of found){try{const d=parseMirror(m.data,date,now,{maxAge,link:m.link});if(d.available)return d;missing??=d;}catch{}}return missing||{date,available:false};};
-  emergency=isEmergency(found.map(m=>m.data),now);
+  emergency=emergencyNotice(found.map(m=>m.data),now);
   return ds.map(date=>{const fresh=pick(date,MAX_MIRROR_AGE);if(fresh.available)return {fresh};const aged=pick(date,MAX_AGED_MIRROR);return {fresh,aged:aged.available?{...aged,aged:true}:null};});
  })();
  const [today,tomorrow,backup]=await Promise.all([...primary,mirror]);
@@ -80,14 +83,14 @@ export async function getSchedule({fetcher=fetch,now=Date.now(),cache=null,origi
   if(backup[i].aged)return {...backup[i].aged,checkedAt,stale:false};
   return {date:ds[i],available:false,reason:backup[i].fresh.code==='not-published'?'Графік на цю дату поки не підтверджений джерелами.':'Зараз усі джерела недоступні. Повторимо перевірку автоматично.'};
  }));
- return {days,checkedAt,...(emergency?{emergency}:{})};
+ return {days,checkedAt,...(emergency===null?{}:{emergency,emergencyAt:checkedAt})};
 }
 // Node server has no Cloudflare caches: keep the last confirmed schedule in memory instead.
 function memoryCache(limit=20){const entries=new Map();return {async match(k){return entries.get(k.url)?.clone();},async put(k,v){entries.delete(k.url);entries.set(k.url,v.clone());if(entries.size>limit)entries.delete(entries.keys().next().value);}};}
 // Answers at once with a check up to 10 minutes old and re-checks the sources in the background.
 export function createScheduleService({load=getSchedule,clock=Date.now,freshMs=60000,maxMs=600000}={}){
  let last=null,pending=null;
- const update=options=>pending??=load({...options,now:clock()}).then(d=>last=d).finally(()=>{pending=null;});
+ const update=options=>pending??=load({...options,now:clock()}).then(d=>last=!('emergency' in d)&&last?.emergencyAt&&clock()-Date.parse(last.emergencyAt)<=MAX_SAVED_AGE?{...d,emergency:last.emergency,emergencyAt:last.emergencyAt}:d).finally(()=>{pending=null;});
  return async options=>{
   const now=clock(),age=last?now-Date.parse(last.checkedAt):Infinity;
   const usable=age>=0&&age<=maxMs&&last.days[0].available&&dates(now).every((d,i)=>last.days[i].date===d);
@@ -193,7 +196,7 @@ const HTML=String.raw`<!doctype html><html lang="uk"><head><meta charset="utf-8"
 .source{display:block;margin-top:7px}.source a{text-decoration:underline}.stale{color:#996d2f}.off small{font-size:12px;font-weight:400;letter-spacing:0;display:block;margin-top:4px}.queue{font-size:12px;color:#7a8877;margin:8px 0 0}
 .top{position:relative;isolation:isolate}.title-line{position:relative;width:max-content;margin:0 auto}.top h1{position:relative;z-index:1;text-shadow:0 1px 9px #f6f7f3b3}.weather-scene{position:absolute;z-index:0;pointer-events:none;width:148px;height:88px;left:-49px;top:-31px;opacity:0;transition:opacity .6s ease}.weather-scene.is-visible{opacity:.9}.weather-scene svg{display:block;width:100%;height:100%;overflow:visible}.weather-temp{position:absolute;left:calc(100% + 16px);top:8px;white-space:nowrap;font-size:19px;font-weight:500;letter-spacing:-.5px;color:#526b59;text-decoration:none;line-height:1.3;font-variant-numeric:tabular-nums}.weather-temp:empty{display:none}.weather-temp sup{font-size:10px;margin-left:1px;vertical-align:4px;font-weight:400}.weather-temp:focus-visible{outline:2px solid #526b59;outline-offset:4px;border-radius:3px}.weather-temp:hover{text-decoration:none;color:#23392c}.weather-drift{animation:weather-drift 9s ease-in-out infinite}.weather-fall{animation:weather-fall 1.8s linear infinite}.weather-fall:nth-child(2){animation-delay:-.6s}.weather-fall:nth-child(3){animation-delay:-1.2s}@keyframes weather-drift{50%{transform:translateX(5px)}}@keyframes weather-fall{0%{opacity:0;transform:translateY(-3px)}30%{opacity:.8}100%{opacity:0;transform:translateY(7px)}}@media(max-width:500px){.weather-scene{width:126px;height:78px;left:-37px;top:-27px}.weather-temp{font-size:17px;top:7px;left:calc(100% + 12px)}}@media(max-width:380px){.weather-temp{left:auto;right:-34px;top:-15px;font-size:15px}.weather-temp sup{font-size:9px;vertical-align:3px}}@media(prefers-reduced-motion:reduce){.weather-scene{transition:none}.weather-drift,.weather-fall{animation:none}}
 
-:root{color-scheme:dark}body{background:#0c1915;color:#e2ebe4;font:20px system-ui,-apple-system,sans-serif}main{max-width:1024px;padding:54px 25px 80px}.top h1{font-size:50px;font-weight:750;letter-spacing:-1.7px;text-shadow:none}.queue{font-size:21px;color:#95a89b;margin:12px 0 0}.pines{height:84px;width:84%;margin:24px auto 32px;opacity:1;color:#5d946b}.pines g[color="#aabb9e"]{color:#345840}.pines g[color="#46664d"]{color:#5b9167}.pines>path{stroke:#254331}.weather-temp{color:#a8c3ae;top:18px}.weather-temp:hover{color:#e2ebe4}.weather-temp:focus-visible{outline-color:#a8c3ae}@media(max-width:600px){.weather-temp{font-size:17px;top:9px;left:calc(100% + 10px)}.weather-scene{width:126px;height:78px;left:-37px;top:-27px}}@media(max-width:380px){.weather-temp{left:auto;right:-32px;top:-15px;font-size:15px}}.cards{gap:24px}.card{background:#15251e;border:1px solid #263c30;border-radius:32px;padding:38px 36px 34px}.head h2{font-size:32px;font-weight:650}.date{font-size:20px;color:#96aa9c}.label{font-size:19px;color:#95a89b;margin-top:36px}.off{font-size:44px;font-weight:750;letter-spacing:-1px;margin:18px 0 28px}.off span{margin-top:18px}.off .elapsed{color:#697b70}.off small{font-size:16px}.unknown{font-size:23px;color:#96aa9c;line-height:1.7;margin:28px 0 8px}.totals{color:#95a89b;font-size:20px;margin:30px 0 0}.timeline{height:43px;border-radius:14px;overflow:hidden;display:flex;margin-top:34px;position:relative;background:#293b30}.segment{height:100%;background:#60986d}.segment.unsure{background:repeating-linear-gradient(45deg,#60986d 0 5px,#e2a144 5px 10px)}.segment.cut{background:#e2a144}.segment.possible{background:repeating-linear-gradient(45deg,#e2a144 0 6px,#ad7e3a 6px 12px)}.now-marker{position:absolute;top:0;bottom:0;border-left:3px solid #f3e9cb}.ticks{display:flex;justify-content:space-between;color:#96aa9c;font-size:16px;margin-top:9px}.hero{border:1px solid #3b3926;border-radius:36px;padding:42px 24px;text-align:center;background:#2a2518;margin:0 0 22px}.hero h2{margin:0;font-size:54px;letter-spacing:-1.4px;color:#e2a144;line-height:1.25}.hero p{color:#9bac9e;font-size:25px;margin:10px 0 0}.hero p strong{color:#e2ebe4;font-weight:500}.hero.on{background:#182d21;border-color:#2e4936}.hero.on h2{color:#7db78a}.updated{font-size:15px;color:#93a698;margin-top:20px}.updated:empty{display:none}.actions{justify-content:center;margin-top:36px}.actions button{font-size:15px;color:#96aa9c;border-color:#34513f}#checked{font-size:17px;color:#96aa9c}.footer{font-size:18px;line-height:1.9;color:#96aa9c;margin:8px 0}.footer a{text-decoration:underline}#address-status,#notices{margin-top:20px;margin-bottom:0}.address-card,.notice-item{background:#15251e;border-color:#304536;color:#d6e2d8}.address-card .address-meta,.notice-item p,.notice-meta,summary,.notice-empty,.notice-disclaimer{color:#96aa9c}.notice-empty{font-size:15px}.address-card p{font-size:16px}.address-card h2{font-size:19px}
+:root{color-scheme:dark}body{background:#0c1915;color:#e2ebe4;font:20px system-ui,-apple-system,sans-serif}main{max-width:1024px;padding:54px 25px 80px}.top h1{font-size:50px;font-weight:750;letter-spacing:-1.7px;text-shadow:none}.queue{font-size:21px;color:#95a89b;margin:12px 0 0}.pines{height:84px;width:84%;margin:24px auto 32px;opacity:1;color:#5d946b}.pines g[color="#aabb9e"]{color:#345840}.pines g[color="#46664d"]{color:#5b9167}.pines>path{stroke:#254331}.weather-temp{color:#a8c3ae;top:18px}.weather-temp:hover{color:#e2ebe4}.weather-temp:focus-visible{outline-color:#a8c3ae}@media(max-width:600px){.weather-temp{font-size:17px;top:9px;left:calc(100% + 10px)}.weather-scene{width:126px;height:78px;left:-37px;top:-27px}}@media(max-width:380px){.weather-temp{left:auto;right:-32px;top:-15px;font-size:15px}}.cards{gap:24px}.card{background:#15251e;border:1px solid #263c30;border-radius:32px;padding:38px 36px 34px}.head h2{font-size:32px;font-weight:650}.date{font-size:20px;color:#96aa9c}.label{font-size:19px;color:#95a89b;margin-top:36px}.off{font-size:44px;font-weight:750;letter-spacing:-1px;margin:18px 0 28px}.off span{margin-top:18px}.off .elapsed{color:#697b70}.off small{font-size:16px}.unknown{font-size:23px;color:#96aa9c;line-height:1.7;margin:28px 0 8px}.totals{color:#95a89b;font-size:20px;margin:30px 0 0}.timeline{height:43px;border-radius:14px;overflow:hidden;display:flex;margin-top:34px;position:relative;background:#293b30}.segment{height:100%;background:#60986d}.segment.blank{background:#2a3a32}.segment.unsure{background:repeating-linear-gradient(45deg,#60986d 0 5px,#e2a144 5px 10px)}.segment.cut{background:#e2a144}.segment.possible{background:repeating-linear-gradient(45deg,#e2a144 0 6px,#ad7e3a 6px 12px)}.now-marker{position:absolute;top:0;bottom:0;border-left:3px solid #f3e9cb}.ticks{display:flex;justify-content:space-between;color:#96aa9c;font-size:16px;margin-top:9px}.hero{border:1px solid #3b3926;border-radius:36px;padding:42px 24px;text-align:center;background:#2a2518;margin:0 0 22px}.hero h2{margin:0;font-size:54px;letter-spacing:-1.4px;color:#e2a144;line-height:1.25}.hero p{color:#9bac9e;font-size:25px;margin:10px 0 0}.hero p strong{color:#e2ebe4;font-weight:500}.hero.on{background:#182d21;border-color:#2e4936}.hero.on h2{color:#7db78a}.updated{font-size:15px;color:#93a698;margin-top:20px}.updated:empty{display:none}.actions{justify-content:center;margin-top:36px}.actions button{font-size:15px;color:#96aa9c;border-color:#34513f}#checked{font-size:17px;color:#96aa9c}.footer{font-size:18px;line-height:1.9;color:#96aa9c;margin:8px 0}.footer a{text-decoration:underline}#address-status,#notices{margin-top:20px;margin-bottom:0}.address-card,.notice-item{background:#15251e;border-color:#304536;color:#d6e2d8}.address-card .address-meta,.notice-item p,.notice-meta,summary,.notice-empty,.notice-disclaimer{color:#96aa9c}.notice-empty{font-size:15px}.address-card p{font-size:16px}.address-card h2{font-size:19px}
 @media(max-width:600px){main{padding:32px 18px 48px}.top h1{font-size:34px}.queue{font-size:16px}.pines{height:64px;width:95%;margin:22px auto}.hero{padding:30px 16px;border-radius:25px}.hero h2{font-size:30px;letter-spacing:-.7px}.hero p{font-size:18px;line-height:1.5}.card{padding:25px 22px;border-radius:25px}.head{align-items:center}.head h2{font-size:25px}.date{font-size:14px;text-align:right}.off{font-size:32px}.label,.totals{font-size:16px}.timeline{height:31px;margin-top:27px}.ticks{font-size:14px}.unknown{font-size:18px}.footer{font-size:14px}.actions{flex-wrap:wrap}#checked{font-size:14px}}
 .status-caption{font-size:15px;color:#95a89b;margin-top:12px}.hero .status-line{margin-top:14px}.status-line strong,.status-line span{white-space:nowrap}.status-caption{text-wrap:balance}</style></head><body><main><div class="top"><div><div class="title-line"><div id="weather-scene" class="weather-scene" aria-hidden="true"></div><h1>КМ Ялинкове</h1><a id="weather-temp" class="weather-temp" href="https://open-meteo.com/" target="_blank" rel="noopener" aria-label="Погода у Хмільній · Open-Meteo"></a></div><p class="queue">Черга 4.2 · Хмільна, Київська область</p></div></div><svg class="pines" viewBox="0 0 740 80" aria-hidden="true" focusable="false"><defs><g id="pine"><path d="M30 77V11" stroke="currentColor" stroke-width="3"/><path d="M30 5 16 26 23 24 10 43 20 40 5 60Q30 71 55 60L40 40 50 43 37 24 44 26Z" fill="currentColor"/><g fill="none" stroke="#dcebe3" stroke-linecap="round" stroke-linejoin="round"><path d="M26 12 30 6 34 12" stroke-width="3.2"/><path d="M19 24q5 2 9-1m7 0 6 2" stroke-width="3"/><path d="M14 40q6 3 12 0m10-1q4 3 10 3" stroke-width="3.5"/><path d="M9 58q7 4 15 3m14-1q6 1 12-1" stroke-width="4"/></g></g></defs><path d="M0 76Q130 62 265 76T520 72T740 76" fill="none" stroke="#bdcbb8"/><g color="#aabb9e"><use href="#pine" transform="translate(15 18) scale(.75)"/><use href="#pine" transform="translate(80 30) scale(.6)"/><use href="#pine" transform="translate(560 23) scale(.7)"/><use href="#pine" transform="translate(670 26) scale(.65)"/></g><g color="#46664d"><use href="#pine" transform="translate(39 0)"/><use href="#pine" transform="translate(615 6) scale(.9)"/></g></svg><section id="current-status" class="hero" aria-live="polite"><h2>Перевіряю графік…</h2><p>Черга 4.2</p></section><div id="cards" class="cards" aria-live="polite"><p class="unknown">Завантажую графік…</p></div><div class="actions"><button id="refresh">Оновити</button><span id="checked"></span></div><p class="footer">Час київський · графік може змінюватися<br><a href="https://www.dtek-krem.com.ua/ua/shutdowns" target="_blank" rel="noopener">Перевірити адресу в ДТЕК ↗</a> · <a href="https://t.me/dtek_ua" target="_blank" rel="noopener">Telegram ДТЕК</a></p><details id="operational"><summary>Повідомлення ДТЕК за адресою і в області</summary><aside id="address-status" aria-live="polite"></aside><aside id="notices" aria-live="polite"></aside></details></main><script>
 const $=s=>document.querySelector(s),min=t=>+t.slice(0,2)*60 + +t.slice(3),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -240,132 +243,145 @@ async function refreshWeather(){
 }
 setInterval(()=>renderWeather(lastWeather),60000);
 
-let lastSchedule=null;
-function currentMinute(){const t=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());return min(t)}
-function kyivMinute(iso){const t=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso));return min(t)}
-function kyivDate(iso){return new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))}
+let lastSchedule=null,lastAddress=null,lastNotices=null,lastGrid=null,lastGridLog=null;
+const DAY=1440,HOLD=21600000;
+const kyivClock=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Kyiv',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),kyivDay=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'});
+function kyivMinute(t){return min(kyivClock.format(new Date(t)))}
+function kyivDate(t){return kyivDay.format(new Date(t))}
 function hhmm(m){return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}
-function withFact(d,log,nowMin,until=null){
- if(!d.available||!Array.isArray(log)||!log.length)return null;
- const a=new Array(1440);for(const s of d.slots)for(let m=min(s.start);m<min(s.end);m++)a[m]={on:s.on,possible:!!s.possible,fact:false};
- let factFrom=null;
- for(let k=0;k<log.length;k++){
-  const e=log[k],t0=Date.parse(e.at),t1=k+1<log.length?Date.parse(log[k+1].at):Date.now();
-  if(typeof e.grid!=='boolean')continue;
-  const d0=kyivDate(t0),d1=kyivDate(t1);if(d1<d.date||d0>d.date)continue;
-  const m0=d0<d.date?0:kyivMinute(t0),m1=Math.min(nowMin,d1>d.date?1440:kyivMinute(t1)+(k+1<log.length?0:1));
-  for(let m=m0;m<m1&&m<1440;m++)a[m]={on:e.grid,possible:false,fact:true};
-  if(m1>m0)factFrom=factFrom===null?m0:Math.min(factFrom,m0);
- }
- if(factFrom===null)return null;
- // an outage the plan does not have is counted only up to now: nobody knows its end
- // light during a planned cut: the cut is over only if the light came back in its last hour; otherwise the cut may just be late, the plan stays
- const last=log[log.length-1];
- if(typeof last.grid==='boolean'&&kyivDate(Date.now())===d.date){const cur=d.slots.find(s=>nowMin>=min(s.start)&&nowMin<min(s.end));if(cur&&(!last.grid?!cur.on:cur.on||(kyivDate(last.at)===d.date&&kyivMinute(last.at)>min(cur.start)&&min(cur.end)-nowMin<=60)))for(let m=nowMin;m<min(cur.end);m++)a[m]={on:last.grid,possible:false,fact:false};}
- // no light now: DTEK's time for the address moves the end of this outage; without it a planned light that did not come is only a chance
- if(last.grid===false&&kyivDate(Date.now())===d.date){
-  if(until!==null){
-   for(let m=nowMin;m<Math.min(1440,until);m++)a[m]={on:false,possible:false,fact:false};
-   const cut=until<1440?d.slots.find(s=>until>=min(s.start)&&until<min(s.end)):null;
-   if(cut&&!cut.on)for(let m=until;m<min(cut.end);m++)a[m]={on:true,possible:false,fact:false};
-  }else{const cur=d.slots.find(s=>nowMin>=min(s.start)&&nowMin<min(s.end));if(cur?.on)for(let m=nowMin;m<min(cur.end);m++)a[m]={on:true,possible:false,fact:false,unsure:true};}
- }
- const slots=[];for(let m=0;m<1440;m++){const x=a[m]||{on:true,possible:false,fact:false},l=slots[slots.length-1];if(l&&l.on===x.on&&!l.unsure===!x.unsure&&l.possible===x.possible&&l.fact===x.fact)l.e=m+1;else slots.push({s:m,e:m+1,...x});}
- // merge neighbours with the same on/off for the off-list (fact and plan pieces of one outage read as one)
- return {factFrom,factTo:nowMin,slots:slots.map(x=>({start:hhmm(x.s),end:x.e===1440?'24:00':hhmm(x.e),on:x.on,possible:x.possible,fact:x.fact,...(x.unsure?{unsure:true}:{})}))};
-}
-function joinSlots(sl){const r=[];for(const s of sl){const l=r[r.length-1];if(l&&l.on===s.on&&!!l.possible===!!s.possible)l.end=s.end;else r.push({...s});}return r}
 function duration(n){return n>0&&n<60?n+' хв':Math.floor(n/60)+' год'+(n%60?' '+n%60+' хв':'')}
-// Find the next actual state change across consecutive published days.
-function nextTransition(days,slot,now,dates=currentDates()){
- let end=now;
- for(let i=0;i<days.length;i++){
-  const day=days[i];
-  if(!day.available||day.date!==dates[i])return null;
-  for(const part of day.slots){
-   const start=i*1440+min(part.start),stop=i*1440+min(part.end);
-   if(stop<=now)continue;
-   if(start>end)return null;
-   if(part.on!==slot.on||Boolean(part.possible)!==Boolean(slot.possible))return {minute:start,time:part.start,tomorrow:i>0,on:part.on,possible:Boolean(part.possible)};
-   end=stop;
-  }
+// The one source of every number on the page: sensor, DTEK's message for the address and the plan are put together here, minute by minute, for today and tomorrow.
+// Priority: the sensor for the past and for now; for the future DTEK's time for the address, then the plan.
+// state of a minute: on, off, maybe (possible cut), noshow (planned light that has not come), extra (light during a planned cut), null (nobody knows).
+function buildState({now,days=[],grid=null,log=null,address=null,notices=null,emergency=false}){
+ const today=kyivDate(now),nowMin=kyivMinute(now),at=t=>Math.round((Date.parse(kyivDate(t))-Date.parse(today))/86400000)*DAY+kyivMinute(t);
+ const day=[0,1].map(i=>{const date=new Date(Date.parse(today)+i*86400000).toISOString().slice(0,10);return days.find(d=>d.date===date)||{date,available:false}});
+ // The channel said "back to the schedules" and has not announced emergency cuts since: newer than the notice in the copies.
+ const said=(notices||[]).find(x=>x.kind==='plan'||x.kind==='emergency'),urgent=Boolean(emergency)&&!(said?.kind==='plan'&&now-Date.parse(said.publishedAt)<HOLD);
+ const plan=new Array(2*DAY).fill(null);
+ day.forEach((d,i)=>{if(d.available)for(const s of d.slots)plan.fill(s.on?'on':s.possible?'maybe':'off',i*DAY+min(s.start),i*DAY+min(s.end))});
+ const st=[...plan],src=plan.map(x=>x&&'plan'),put=(m,state,from)=>{st[m]=state;src[m]=from};
+
+ let events=(Array.isArray(log)?log:[]).map(e=>({t:Date.parse(e.at),on:e.grid})).filter(e=>e.t<=now).sort((a,b)=>a.t-b.t);
+ let sensor=null;
+ const seen=Date.parse(grid?.updated),since=Date.parse(grid?.since),last=events[events.length-1];
+ if(typeof grid?.grid==='boolean'&&seen>=0&&since<=now)sensor={on:grid.grid,since,seen,unseen:grid.unseen_from||null};
+ // The two files are read one after another: the newer one is right.
+ if(sensor&&last&&last.t>sensor.seen)sensor=typeof last.on==='boolean'?{on:last.on,since:last.t,seen:last.t,unseen:null}:null;
+ if(sensor)events=[...events.filter(e=>e.t<sensor.since),{t:sensor.since,on:sensor.on}];
+ const live=Boolean(sensor)&&now-sensor.seen<600000;
+ const factEnd=Math.min(nowMin,sensor?(live?nowMin:at(sensor.seen)):events.length?at(events[events.length-1].t):0);
+ events.forEach((e,k)=>{if(typeof e.on==='boolean')for(let m=Math.max(0,at(e.t));m<(k+1<events.length?Math.min(factEnd,at(events[k+1].t)):factEnd);m++)put(m,e.on?'on':'off','fact')});
+
+ // DTEK's message for this very address: about the outage of now, reported after the light went off, its time not passed yet.
+ let dtek=null;
+ const reported=Date.parse(address?.reportedAt||address?.lastConfirmedAt||address?.checkedAt);
+ if(address?.available&&address.outage&&now-reported<HOLD&&!(live&&(sensor.on||reported<sensor.since))){
+  const m=/^(\d\d:\d\d) (\d\d)\.(\d\d)\.(\d{4})$/.exec(address.restorationTime||''),minute=m?Math.round((Date.parse(m[4]+'-'+m[3]+'-'+m[2])-Date.parse(today))/86400000)*DAY+min(m[1]):null;
+  if(minute===null||(minute>nowMin&&minute<2*DAY))dtek={minute,reason:String(address.reason||'').split('(')[0].trim(),asOf:(address.updatedAt||'').split(' ')[0],
+   // The plan is in force and has a cut at that very time: the two messages disagree, so that time is not promised.
+   clash:minute!==null&&!urgent&&plan[minute]==='off'};
  }
- return null;
-}
-// When the light is planned to be back: skips a confirmed outage turning into a possible one.
-function nextLight(days,slot,now){let t=nextTransition(days,slot,now);while(t&&!t.on)t=nextTransition(days,t,t.minute);return t}
-function clockAt(iso){
- const day=kyivDate(iso);
- return (day===currentDates()[0]?'':new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'long'}).format(new Date(iso))+' ')+hhmm(kyivMinute(iso));
+ const basis=live?'sensor':dtek?'address':plan[nowMin]?'plan':null;
+ const light=live?sensor.on:dtek?false:plan[nowMin]==='on'?true:plan[nowMin]==='off'?false:null;
+ const skip=(m,...states)=>{while(m<2*DAY&&states.includes(st[m]))m++;return m};
+ // a missed or an unexpected light says nothing about tomorrow: that day stays as planned
+ if(basis==='sensor'||basis==='address'){
+  if(!light){
+   const p=plan[nowMin];
+   if(dtek&&dtek.minute!==null&&!dtek.clash){
+    for(let m=nowMin;m<dtek.minute;m++)put(m,'off','dtek');
+    let m=dtek.minute;
+    if(plan[m]===null)put(m,'on','dtek');
+    for(;m<2*DAY&&(plan[m]==='off'||plan[m]==='maybe');m++)put(m,'on','dtek');
+   }else if(p==='on')for(let m=nowMin;m<DAY&&plan[m]==='on';m++)st[m]='noshow';
+   else if(p==='maybe')for(let m=nowMin;m<2*DAY&&plan[m]==='maybe';m++)st[m]='off';
+   if(st[nowMin]!=='off'&&(!nowMin||st[nowMin-1]!=='off'))put(nowMin,'off','fact');
+  }else if(plan[nowMin]==='off')for(let m=nowMin;m<DAY&&plan[m]==='off';m++)st[m]='extra';
+ }
+ // What comes next, read from the same minutes.
+ const known=m=>m<2*DAY&&st[m]!==null?m:null,lit=m=>m!==null&&st[m]==='on'?m:null;
+ const planStart=m=>{while(m>0&&plan[m-1]===plan[nowMin])m--;return m},planEnd=()=>{let m=nowMin;while(m<2*DAY&&plan[m]===plan[nowMin])m++;return m<2*DAY?m:null};
+ let back=null,late=null,next=null,cut=null;
+ if(light===false||(light===null&&plan[nowMin]==='maybe')){
+  const p=skip(nowMin,'off');
+  if(st[p]==='noshow'){const e=planEnd();late={from:planStart(nowMin),to:e,later:e===null?null:lit(known(skip(e,'off','maybe')))}}
+  else back=lit(known(skip(nowMin,'off','maybe')));
+ }else if(light){
+  if(st[nowMin]==='extra')cut={from:planStart(nowMin),to:planEnd()};
+  else if(st[nowMin]==='on')next=known(skip(nowMin,'on'));
+ }
+ return {now,nowMin,day,st,src,sensor,live,basis,light,urgent,dtek,back,late,next,cut,maybe:plan[nowMin]==='maybe',nextMaybe:next!==null&&st[next]==='maybe',at};
 }
 const EMERGENCY='Діють екстрені відключення: графік зараз не працює, світло можуть дати або вимкнути будь-коли.';
-// DTEK's forecast for this very address: the outage of now, reported after the light went off, its time not passed yet.
-function addressBack(g,now,data){
- const d=lastAddress,m=d?.available&&d.outage&&/^(\d\d:\d\d) (\d\d)\.(\d\d)\.(\d{4})$/.exec(d.restorationTime||'');
- if(!m||g.grid||!(Date.parse(d.reportedAt||d.lastConfirmedAt||d.checkedAt)>=Date.parse(g.since)))return null;
- const days=Math.round((Date.parse(m[4]+'-'+m[3]+'-'+m[2])-Date.parse(currentDates()[0]))/86400000),minute=days*1440+min(m[1]);
- if(minute<=now||days>1)return null;
- // The plan is in force and has a cut at that very time: the two messages disagree, so that time is not promised.
- const plan=data.emergency?null:data.days[days]?.slots?.find(s=>min(m[1])>=min(s.start)&&min(m[1])<min(s.end));
- return {clash:plan&&!plan.on?plan:null,minute,time:m[1],tomorrow:days===1,reason:String(d.reason||'').split('(')[0].trim(),asOf:(d.updatedAt||'').split(' ')[0]};
-}
-// DTEK's channel said "back to the schedules" and has not announced emergency cuts since: newer than the notice in the copies.
-var lastNotices=null;
-function backToPlan(){const m=(lastNotices||[]).find(x=>x.kind==='plan'||x.kind==='emergency');return m?.kind==='plan'&&Date.now()-Date.parse(m.publishedAt)<21600000}
-function clashNote(g,data,now){
- const a=addressBack(g,now,data);
- return a?.clash?'<div class="status-caption stale">ДТЕК'+(a.asOf?' о '+esc(a.asOf):'')+' писав про екстрене відключення до '+esc(a.time)+', але на цей час за графіком світла не буде.</div>':'';
-}
-function sensorStatus(g,data,slot,now){
- const strong=t=>'<strong>'+esc(t)+'</strong>',passed=Math.max(1,Math.floor((Date.now()-Date.parse(g.since))/60000));
- const planned=(t,word)=>(t.tomorrow?'завтра ':'')+word+' '+strong(t.time)+', <span>через '+strong(duration(t.minute-now))+'</span>';
- // unseen_from: the sensor was blind until g.since, so the moment of the change is not known
- const lines=[g.unseen_from?'змінилося між '+strong(clockAt(g.unseen_from))+' і '+strong(clockAt(g.since))+', <span>датчик тоді не працював</span>':'з '+strong(clockAt(g.since))+', <span>вже '+strong(duration(passed))+'</span>'];
- if(!g.grid){
-  const back=slot&&!slot.on?nextLight(data.days,slot,now):null,addr=addressBack(g,now,data);
-  if(addr&&!addr.clash){
-   lines.push('Орієнтовно з’явиться '+planned(addr,'до'));
-   return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+(addr.reason?'<div class="status-caption stale">Причина: '+esc(addr.reason)+'</div>':'')+'<div class="status-caption">Зараз — за датчиком удома, час появи — за повідомленням ДТЕК для цієї адреси'+(addr.asOf?', станом на '+esc(addr.asOf):'')+'</div>';
+const strong=t=>'<strong>'+esc(t)+'</strong>',clock=m=>hhmm(m%DAY),tomorrowWord=m=>m>=DAY?'завтра ':'',until=m=>m===DAY?'00:00':tomorrowWord(m)+clock(m);
+function clockAt(s,t){return (s.at(t)>=0?'':new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'long'}).format(new Date(t))+' ')+hhmm(kyivMinute(t))}
+function heroHtml(s){
+ const caption=(t,warn)=>'<div class="status-caption'+(warn?' stale':'')+'">'+t+'</div>',line=l=>'<p class="status-line">'+l+'</p>',warning=s.urgent?caption(EMERGENCY,true):'';
+ const planned=(m,word)=>tomorrowWord(m)+word+' '+strong(clock(m))+', <span>через '+strong(duration(m-s.nowMin))+'</span>';
+ const byAddress=s.dtek&&!s.dtek.clash&&s.back!==null&&s.dtek.minute===s.back,asOf=s.dtek?.asOf?', станом на '+esc(s.dtek.asOf):'';
+ if(s.basis==='sensor'||s.basis==='address'){
+  const lines=[];
+  if(s.basis==='sensor'){
+   // whole minutes of the clock, so that "since" plus "already" is always the time now
+   const from=strong(clockAt(s,s.sensor.since)),passed=Math.floor(s.now/60000)-Math.floor(s.sensor.since/60000);
+   // unseen: the sensor was blind until "since", so the moment of the change is not known
+   lines.push(s.sensor.unseen?'змінилося між '+strong(clockAt(s,Date.parse(s.sensor.unseen)))+' і '+from+', <span>датчик тоді не працював</span>':'з '+from+', <span>'+(passed>0?'вже '+strong(duration(passed)):'щойно')+'</span>');
   }
-  if(!back&&slot?.on&&!data.emergency){
-   const end=nextTransition(data.days,slot,now),later=end?nextLight(data.days,slot,now):null;
-   lines.push('За графіком світло вже мало б бути'+(end?', <span>з '+strong(slot.start)+' до '+strong((end.tomorrow?'завтра ':'')+end.time)+'</span>':''));
-   if(later)lines.push('Якщо не з’явиться, то наступне <span>'+(later.tomorrow?'завтра ':'')+'о '+strong(later.time)+'</span>');
-  }else lines.push(back?(data.emergency?'Орієнтовно з’явиться ':'З’явиться ')+planned(back,'о'):slot?.on?'За графіком світло вже мало б бути':'Час появи світла поки не відомий');
- }else{
-  const next=slot?.on?nextTransition(data.days,slot,now):null;
-  const cutEnd=slot&&!slot.on&&!slot.possible?nextLight(data.days,slot,now):null;
-  if(cutEnd)lines.push('За графіком світла немає <span>з '+strong(slot.start)+' до '+strong((cutEnd.tomorrow?'завтра ':'')+cutEnd.time)+'</span>');
-  if(next)lines.push((next.possible?'Світла може не бути ':data.emergency?'Орієнтовно світла не буде ':'Світла не буде ')+planned(next,'з'));
+  if(!s.light){
+   if(s.late){
+    lines.push('За графіком світло вже мало б бути'+(!s.urgent&&s.late.to!==null?', <span>з '+strong(clock(s.late.from))+' до '+strong(until(s.late.to))+'</span>':''));
+    if(!s.urgent&&s.late.later!==null)lines.push('Якщо не з’явиться, то наступне <span>'+tomorrowWord(s.late.later)+'о '+strong(clock(s.late.later))+'</span>');
+   }else lines.push(s.back===null?'Час появи світла поки не відомий':(byAddress||s.urgent?'Орієнтовно з’явиться ':'З’явиться ')+planned(s.back,byAddress?'до':'о'));
+  }else if(s.cut)lines.push(s.cut.to===null?'За графіком світла зараз немає':'За графіком світла немає <span>з '+strong(clock(s.cut.from))+' до '+strong(until(s.cut.to))+'</span>');
+  else if(s.next!==null)lines.push((s.nextMaybe?'Світла може не бути ':s.urgent?'Орієнтовно світла не буде ':'Світла не буде ')+planned(s.next,'з'));
+  else if(s.maybe)lines.push('За графіком зараз можливе відключення');
+  const clash=s.dtek?.clash?caption('ДТЕК'+(s.dtek.asOf?' о '+esc(s.dtek.asOf):'')+' писав про екстрене відключення до '+esc(until(s.dtek.minute))+', але на цей час за графіком світла не буде.',true):'';
+  const reason=byAddress&&s.dtek.reason?caption('Причина: '+esc(s.dtek.reason),true):'';
+  const what=s.basis==='sensor'?'Зараз — за датчиком удома, ':'Датчик удома зараз мовчить. Відключення — за повідомленням ДТЕК для цієї адреси'+asOf+', ';
+  return '<h2>• '+(s.light?'Світло є':'Світла немає')+'</h2>'+lines.map(line).join('')+reason+clash+(byAddress?'':warning)+caption(byAddress?(s.basis==='sensor'?what+'час появи — за повідомленням ДТЕК для цієї адреси'+asOf:what.slice(0,-2)):what+'далі — за '+(s.day[0].stale||s.day[0].aged?'останнім відомим ':'')+'графіком ДТЕК');
  }
- return lines.map(l=>'<p class="status-line">'+l+'</p>').join('')+(data.emergency?'<div class="status-caption stale">'+EMERGENCY+'</div>':'')+clashNote(g,data,now)+'<div class="status-caption">Зараз — за датчиком удома, далі — за '+(data.days[0].stale||data.days[0].aged?'останнім відомим ':'')+'графіком ДТЕК</div>';
+ if(s.basis==='plan'){
+  const off=!s.light,m=off?s.back:s.next;
+  return '<h2>• '+(s.maybe?'Можливе відключення':s.light?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(m!==null?(off?'Світло з’явиться':'Наступне відключення')+(m>=DAY?' завтра':'')+' о '+strong(clock(m))+' · через '+duration(m-s.nowMin):off?'Час появи світла ще не відомий':'Час наступного відключення ще не відомий')+'</p>'+warning+caption('За графіком ДТЕК'+(s.sensor?', датчик удома зараз мовчить':''));
+ }
+ return '<h2>Статус не підтверджений</h2><p>Очікую актуальний графік</p>'+warning;
+}
+function runs(s,i){
+ const r=[];
+ for(let m=i*DAY;m<(i+1)*DAY;m++){const l=r[r.length-1];if(l&&l.state===s.st[m]&&l.fact===(s.src[m]==='fact'))l.e=m+1;else r.push({s:m,e:m+1,state:s.st[m],fact:s.src[m]==='fact'})}
+ return r;
+}
+function cardHtml(s,i){
+ const d=s.day[i],now=s.nowMin,pieces=runs(s,i),end=(i+1)*DAY,part=m=>m===end?'24:00':clock(m),sum=(...states)=>pieces.reduce((n,x)=>n+(states.includes(x.state)?x.e-x.s:0),0);
+ const known=pieces.some(x=>x.state)&&(d.available||!i),blank=sum(null);
+ const names={on:'зі світлом',off:'без світла',maybe:'можливе відключення',noshow:'за графіком мало б бути світло',extra:'за графіком світла немає, але воно є'},look={off:' cut',maybe:' cut possible',noshow:' unsure',extra:' unsure'};
+ const timeline='<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом, смугастий — ще не ясно">'+pieces.map(x=>'<div class="segment'+(x.state?look[x.state]||'':' blank')+(x.fact?' fact':'')+'" style="width:'+(x.e-x.s)/DAY*100+'%" title="'+part(x.s)+' — '+part(x.e)+' · '+(names[x.state]||'невідомо')+(x.fact?' · фактично':'')+'"></div>').join('')+(i?'':'<div class="now-marker" style="left:'+now/DAY*100+'%"></div>')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>';
+ const list=[];
+ for(const x of pieces)if(x.state&&x.state!=='on'&&x.state!=='noshow'){const l=list[list.length-1];if(l&&l.state===x.state&&l.e===x.s){l.e=x.e;l.facts+=x.fact?x.e-x.s:0}else list.push({s:x.s,e:x.e,state:x.state,facts:x.fact?x.e-x.s:0})}
+ const measured=s.basis==='sensor'||s.basis==='address';
+ const items=list.map(x=>{
+  const after=x.e<end?s.st[x.e]:undefined,current=!i&&x.state==='off'&&s.light===false&&x.s<=now&&x.e>=now&&(x.e>now||after==='noshow'||after===null),open=current&&measured&&(after==='noshow'||after===null),past=!i&&!current&&x.e<=now;
+  const back=s.back===null?'':s.dtek&&!s.dtek.clash&&s.dtek.minute===s.back?'орієнтовно з’явиться '+tomorrowWord(s.back)+'до '+clock(s.back):s.urgent?'час появи орієнтовний':s.back===x.e&&x.e<DAY?'з’явиться за графіком':'з’явиться '+tomorrowWord(s.back)+'о '+clock(s.back);
+  const note=x.state==='maybe'?'можливе відключення':x.state==='extra'&&!i?'за графіком світла немає'+(s.cut&&s.cut.from<x.s?' з '+clock(s.cut.from):'')+', але зараз воно є':
+   past?(x.facts===x.e-x.s?'світла не було':x.facts?'світла не було, частину часу — за графіком':'за графіком світла не було'):
+   current?(!measured?'за графіком світла зараз немає':'зараз світла немає, '+(s.late?'хоча за графіком має бути'+(s.late.to===null?'':' до '+until(s.late.to)):back||'час появи поки не відомий')):
+   s.src[x.s]==='dtek'?'орієнтовно, за повідомленням ДТЕК':i?'':'за графіком світла не буде';
+  return '<span'+(past?' class="elapsed"':'')+'>'+(x.e-x.s===DAY&&!open?'Увесь день':clock(x.s)+' — '+(open?'?':clock(x.e)))+(note?'<small>'+esc(note)+'</small>':'')+'</span>';
+ }).join('');
+ const range=(a,b)=>a===b?duration(a):'від '+duration(a)+' до '+duration(b),soft=sum('maybe','noshow','extra');
+ const totals=blank?(i?'':'Без світла до '+clock(now)+': '+duration(pieces.reduce((n,x)=>n+(x.state==='off'?Math.max(0,Math.min(x.e,now)-x.s):0),0))+'<br>Що далі, поки не відомо'):'Разом за день<br>без світла: '+range(sum('off'),sum('off')+soft)+'<br>зі світлом: '+range(sum('on'),sum('on')+soft);
+ const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
+ const missing=d.available?'':'<p class="unknown">'+esc(i?s.day[0].stale||s.day[0].aged?'Графіка на завтра поки немає: нові дані від ДТЕК не надходять. З’явиться тут, щойно надійдуть.':'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>';
+ return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(!i&&s.urgent?'<p class="notice-empty stale">'+EMERGENCY+' Години нижче орієнтовні.</p>':'')+(d.available&&(d.stale||d.aged)?'<p class="notice-empty stale">Останній відомий графік. Новіших даних від ДТЕК поки немає, тож він міг змінитися.</p>':'')+
+  (known?timeline+'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(items||(blank?'Поки не було':'Відключень немає'))+'</div><p class="totals">'+totals+'</p>':'')+missing+(d.available&&d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
 }
 function render(data){
  lastSchedule=data;
- if(data.emergency&&backToPlan())data={...data,emergency:false};
- const now=currentMinute(),today=data.days[0],valid=today.available&&today.date===currentDates()[0];
- const slot=valid?today.slots.find(s=>now>=min(s.start)&&now<min(s.end)):null,hero=$('#current-status');
- hero.className='hero'+(slot?.on?' on':'');
- const g=lastGrid&&typeof lastGrid.grid==='boolean'&&Date.now()-Date.parse(lastGrid.updated)<600000?lastGrid:null;
- if(g){
-  hero.className='hero'+(g.grid?' on':'');
-  hero.innerHTML='<h2>• '+(g.grid?'Світло є':'Світла немає')+'</h2>'+sensorStatus(g,data,slot,now);
- }else{
- const repair=lastAddress&&lastAddress.available&&lastAddress.outage&&(!lastAddress.restorationAt||Date.now()<Date.parse(lastAddress.restorationAt))?lastAddress:null;
- if(repair){hero.className='hero';hero.innerHTML='<h2>• Зараз світла немає</h2><p>'+esc(repair.reason||'Відключення за адресою')+(repair.restorationTime?' · відновлення орієнтовно до <strong>'+esc(repair.restorationTime.split(' ')[0])+'</strong>':'')+'</p><div class="status-caption">Повідомлення ДТЕК за адресою, не за графіком</div>';}
- else{
- const next=slot?nextTransition(data.days,slot,now):null;
- hero.innerHTML=slot?'<h2>• '+(slot.possible?'Можливе відключення':slot.on?'Зараз світло є':'Зараз світла немає')+'</h2><p>'+(next?(slot.on?'Наступне відключення':'Світло з’явиться')+(next.tomorrow?' завтра':'')+' о <strong>'+esc(next.time)+'</strong> · через '+duration(next.minute-now):(slot.on?'Час наступного відключення ще не відомий':'Час появи світла ще не відомий'))+'</p><div class="status-caption">За графіком ДТЕК</div>':'<h2>Статус не підтверджений</h2><p>'+'Очікую актуальний графік'+'</p>';if(data.emergency)hero.innerHTML+='<div class="status-caption stale">'+EMERGENCY+'</div>';}}
- const addr0=g?addressBack(g,now,data):null,addr=addr0?.clash?null:addr0;
- $('#cards').innerHTML=data.days.map((d0,i)=>{
- const fx=!i&&valid?withFact(d0,lastGridLog,now,addr?addr.minute:null):null,d=fx?{...d0,slots:fx.slots}:d0,offSlots=fx?joinSlots(fx.slots):d.slots;
- const f=new Intl.DateTimeFormat('uk-UA',{weekday:'long',day:'numeric',month:'long'}).format(new Date(d.date+'T12:00:00Z'));
- const off=offSlots?.filter(s=>!s.on)||[],total=off.reduce((n,s)=>n+min(s.end)-min(s.start),0),unsure=fx?fx.slots.filter(s=>s.unsure).reduce((n,s)=>n+min(s.end)-min(s.start),0):0,sum=(a,b)=>unsure?'від '+duration(a)+' до '+duration(b):duration(a);
- const timeline=d.available?'<div class="timeline" role="img" aria-label="Добова шкала: бурштиновий — без світла, зелений — зі світлом">'+d.slots.map(s=>'<div class="segment '+(!s.on?'cut':'')+(s.possible?' possible':'')+(s.unsure?' unsure':'')+(s.fact?' fact':'')+'" style="width:'+((min(s.end)-min(s.start))/1440*100)+'%" title="'+esc(s.start+' — '+s.end+(s.unsure?' · за графіком мало б бути світло':s.on?' · зі світлом':' · без світла')+(s.fact?' · фактично':''))+'"></div>').join('')+(!i&&valid?'<div class="now-marker" style="left:'+now/1440*100+'%"></div>':'')+'</div><div class="ticks"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>':'';
- return '<section class="card"><div class="head"><h2>'+['Сьогодні','Завтра'][i]+'</h2><div class="date">'+esc(f)+'</div></div>'+(!i&&data.emergency?'<p class="notice-empty stale">'+EMERGENCY+' Години нижче орієнтовні.</p>':'')+(d.stale||d.aged?'<p class="notice-empty stale">Останній відомий графік. Новіших даних від ДТЕК поки немає, тож він міг змінитися.</p>':'')+timeline+(d.available?'<div class="label">'+(i?'За графіком світла не буде':'Години без світла')+'</div><div class="off">'+(off.length?off.map(s=>{const late=!i&&fx&&g?.grid&&slot&&!slot.on&&min(s.start)===now,overdue=!i&&fx&&!addr&&slot?.on&&g&&!g.grid&&min(s.end)===now,past=!i&&!overdue&&min(s.end)<=now,current=!i&&!past&&min(s.start)<=now;
-  const note=s.possible?'можливе відключення':i?'':late?'за графіком світла немає, але зараз воно є':past?(fx?'світла не було':'за графіком світла не було'):current&&addr?'зараз світла немає, орієнтовно з’явиться '+(addr.tomorrow?'завтра ':'')+'до '+esc(addr.time):overdue?'зараз світла немає, хоча за графіком має бути до '+(slot.end==='24:00'?'00:00':slot.end):current?(data.emergency?'зараз світла немає, час появи орієнтовний':'зараз світла немає, з’явиться за графіком'):'за графіком світла не буде';
-  return '<span'+(past?' class="elapsed"':'')+'>'+esc(late&&Date.parse(g.since)<=Date.now()-(now-min(slot.start))*60000?slot.start:s.start)+' — '+(overdue?'?':esc(s.end==='24:00'?'00:00':s.end))+(note?'<small>'+note+'</small>':'')+'</span>';}).join(''):'Відключень немає')+'</div><p class="totals">'+'Разом за день<br>без світла: '+sum(total,total+unsure)+'<br>зі світлом: '+sum(1440-total-unsure,1440-total)+'</p>':'<p class="unknown">'+esc(i?data.days[0].stale||data.days[0].aged?'Графіка на завтра поки немає: нові дані від ДТЕК не надходять. З’явиться тут, щойно надійдуть.':'Графік на цю дату ще не опублікований. Зазвичай ДТЕК публікує його ввечері напередодні.':d.reason||'Графік ще не опублікований')+'</p>')+(d.updated?'<p class="updated">ДТЕК оновив '+esc(d.updated)+'</p>':'')+'</section>';
- }).join('');
+ const s=buildState({now:Date.now(),days:data.days,emergency:data.emergency,grid:lastGrid,log:lastGridLog,address:lastAddress,notices:lastNotices}),hero=$('#current-status');
+ hero.className='hero'+(s.light?' on':'');
+ hero.innerHTML=heroHtml(s);
+ $('#cards').innerHTML=cardHtml(s,0)+cardHtml(s,1);
  $('#checked').textContent='Дані перевірено '+new Intl.DateTimeFormat('uk-UA',{timeZone:'Europe/Kyiv',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(data.checkedAt||Date.now()));
 }
 setInterval(()=>{if(lastSchedule)render(lastSchedule)},60000);
@@ -382,11 +398,10 @@ function keepLastSchedule(data){
 }
 function currentDates(){const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Kyiv',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);return [today,tomorrow.toISOString().slice(0,10)];}
 
-var lastAddress=null;
-var lastGrid=null,lastGridLog=null;
 async function refreshGrid(){
- try{const r=await fetch('/api/grid.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)lastGrid=await r.json();}catch{}
- try{const r=await fetch('/api/grid-log.json',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(r.ok)lastGridLog=await r.json();}catch{}
+ const read=async name=>{try{const r=await fetch('/api/'+name,{cache:'no-store',signal:AbortSignal.timeout(8000)});return r.ok?await r.json():null}catch{return null}};
+ const [grid,log]=await Promise.all([read('grid.json'),read('grid-log.json')]);
+ if(grid)lastGrid=grid;if(log)lastGridLog=log;
  if(lastSchedule)render(lastSchedule);
 }
 refreshGrid();setInterval(refreshGrid,60000);
@@ -412,7 +427,7 @@ async function refreshNotices(){
  }catch(e){box.innerHTML='<p class="notice-empty">Не вдалося перевірити аварійні повідомлення. <a href="https://t.me/s/dtek_ua" target="_blank" rel="noopener">Відкрити ДТЕК ↗</a></p>';}
 }
 
-async function refresh(){const b=$('#refresh');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/schedule',{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error();const data=await r.json();if(!Array.isArray(data.days)||data.days.length!==2||data.days.some((d,i)=>d.date!==currentDates()[i]))throw Error();render(keepLastSchedule(data))}catch(e){render(keepLastSchedule({checkedAt:new Date().toISOString(),days:currentDates().map(date=>({date,available:false,reason:'Не вдалося оновити графік. Повторимо перевірку автоматично.'}))}))}finally{b.disabled=false}}
+async function refresh(){const b=$('#refresh');if(b.disabled)return;b.disabled=true;try{const r=await fetch('/api/schedule',{cache:'no-store',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error();const data=await r.json();if(!Array.isArray(data.days)||data.days.length!==2||data.days.some((d,i)=>d.date!==currentDates()[i]))throw Error();render(keepLastSchedule(data))}catch(e){render(keepLastSchedule({checkedAt:new Date().toISOString(),emergency:lastSchedule?.emergency,days:currentDates().map(date=>({date,available:false,reason:'Не вдалося оновити графік. Повторимо перевірку автоматично.'}))}))}finally{b.disabled=false}}
 function refreshAll(){refreshAddress();refresh();refreshNotices();refreshWeather()}$('#refresh').onclick=refreshAll;refreshAll();setInterval(refreshAll,300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshAll()});
 </script></body></html>`;
 export default {async fetch(request){
