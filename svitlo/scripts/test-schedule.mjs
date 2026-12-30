@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import worker, { getSchedule, parseMirror, parseSchedule } from '../worker/index.js';
+import worker, {isEmergency, getSchedule, parseMirror, parseSchedule } from '../worker/index.js';
 
 const now=Date.parse('2026-11-13T13:00:00Z');
 const today='2026-11-13',tomorrow='2026-11-14';
@@ -157,11 +157,11 @@ test('sensor status counts time without light, time until it returns',async()=>{
  const cards={},document={querySelector:s=>s==='#current-status'?hero:s==='#cards'?cards:{}};
  const today=()=>cards.innerHTML.split('</section>')[0].replace(/<small>/g,' · ').replace(/<[^>]*>/g,'|');
  class Clock extends Date{constructor(...a){super(...(a.length?a:[Clock.at]))}static now(){return Clock.at}}
- const show=(at,slots,log,tomorrow,more)=>{
+ const show=(at,slots,log,tomorrow,more,top)=>{
   Clock.at=Date.parse(at);
   const ui=new Function('document','setInterval','fetch','Date',script+';return {render,set:(g,l)=>{lastGrid=g;lastGridLog=l}}')(document,()=>{},async()=>{throw Error()},Clock);
   const last=log.at(-1);ui.set({grid:last.grid,since:last.at,updated:at,unseen_from:log.at(-2)?.grid===null?log.at(-2).at:null},log);
-  ui.render({days:[{date:'2026-12-26',available:true,slots,...more},{date:'2026-12-27',available:Boolean(tomorrow),slots:tomorrow}]});
+  ui.render({days:[{date:'2026-12-26',available:true,slots,...more},{date:'2026-12-27',available:Boolean(tomorrow),slots:tomorrow}],...top});
   return hero.innerHTML.replace(/<\/p>/g,'\n').replace(/<[^>]*>/g,'');
  };
  const slot=(start,end,on,possible=false)=>({start,end,on,possible});
@@ -210,4 +210,22 @@ test('sensor status counts time without light, time until it returns',async()=>{
   assert.match(cards.innerHTML,/Графіка на завтра поки немає: нові дані/);assert.match(today(),/Останній відомий графік/);assert.match(today(),/00:00 — 08:55 · світла не було/);
   assert.match(today(),/09:44 — 18:30 · зараз світла немає, з’явиться за графіком/);
  }
+ // Emergency cuts (30.12.2026): both cards say that the plan is not in force; without the notice neither does.
+ const off=[...morning,{at:'2026-12-26T07:44:24Z',grid:false}];
+ text=show('2026-12-26T13:53:00Z',day,off,null,{},{emergency:true});
+ assert.match(text,/Орієнтовно з’явиться о 18:30/);assert.match(text,/Діють екстрені відключення/);
+ assert.match(today(),/Діють екстрені відключення/);assert.match(today(),/09:44 — 18:30 · зараз світла немає, час появи орієнтовний/);
+ text=show('2026-12-26T13:53:00Z',day,off);
+ assert.doesNotMatch(text+cards.innerHTML,/екстрен|рієнтовн/);assert.match(text,/З’явиться о 18:30/);
+});
+test('the emergency notice comes from the newest readable copy and goes away with it',()=>{
+ const at=h=>new Date(now-h*3600000).toISOString();
+ const copy=(h,text,ok=true)=>({regionId:'kyiv-region',lastUpdated:at(h),lastUpdateStatus:{ok,at:at(h)},attention:text&&{text}});
+ const notice='Екстрені відключення. Плановий графік не діє.';
+ assert.equal(isEmergency([copy(.5,notice),copy(3,null)],now),true);
+ assert.equal(isEmergency([copy(3,notice),copy(.5,null)],now),false);
+ assert.equal(isEmergency([copy(.5,null,false),copy(1,notice)],now),true);
+ assert.equal(isEmergency([copy(1,'Ми проводимо технічні роботи, деякі сервіси тимчасово недоступні.')],now),false);
+ assert.equal(isEmergency([copy(7,notice)],now),false);
+ assert.equal(isEmergency([],now),false);
 });
